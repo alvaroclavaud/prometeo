@@ -247,16 +247,20 @@ def publicar():
         its = {i for i in its if (i, pid) not in DESC}
         tit = {i for i in its if titular(pid, ITEMS[i][0])}
         for i in tit: men(i)['p'].append(pid)
-        d = {x: [0, 0, 0] for x in dias8}
+        base = POL_BASE.get(pid, set())          # búsqueda general (sin las consultas por cabecera del nivel 1)
+        d = {x: [0, 0, 0, 0] for x in dias8}     # noticias, titulares, titulares en las 17 cabeceras, noticias de la búsqueda general
         for i in its:
             k = dia(ITEMS[i][3])
             if k in d:
-                d[k][0] += 1; d[k][1] += (i in tit); d[k][2] += (i in tit and medio(ITEMS[i][2]) is not None)
+                d[k][0] += 1; d[k][1] += (i in tit); d[k][2] += (i in tit and medio(ITEMS[i][2]) is not None); d[k][3] += (i in base)
         for x, h in HIST.items():
             if h:
                 for j, campo in enumerate(('vol', 'tit', 'cat')): d[x][j] = max(d[x][j], (h.get(campo) or {}).get(pid) or 0)
+                # los históricos anteriores al 1-dic no guardan la búsqueda general: se usa el total de ese día (cota alta, no crea picos falsos)
+                hb = (h.get('base') or {}).get(pid) if 'base' in h else ((h.get('vol') or {}).get(pid) if x < HOY else None)
+                d[x][3] = max(d[x][3], hb or 0)
         v24 = [i for i in its if en24(i)]; t24 = [i for i in tit if en24(i)]
-        base = POL_BASE.get(pid, set()); b24 = sum(1 for i in base if en24(i)); v48 = [i for i in base if en48(i)]
+        b24 = sum(1 for i in base if en24(i)); v48 = [i for i in base if en48(i)]
         fu = collections.Counter(ITEMS[i][1] for i in t24)
         horas = [0] * 24
         for i in t24: horas[min(23, (ITEMS[i][3] - (GEN_MIN - 1440)) // 60)] += 1
@@ -265,10 +269,9 @@ def publicar():
             c = LAB.get(i, {}).get(pid)
             if c: n += 1; se[c[0]] += 1; po[c[1]] += 1; em[c[2]] += 1; te[c[3]] += 1
         prev = [d[x][0] for x in dias8[:-1]]
-        bd = collections.Counter(dia(ITEMS[i][3]) for i in base)     # solo la búsqueda general: sin las consultas por cabecera del nivel 1
         polstats[pid] = {'vol': len(v24), 'tit': len(t24), 'cat': sum(1 for i in t24 if medio(ITEMS[i][2])), 'medios17': len({medio(ITEMS[i][2]) for i in t24 if medio(ITEMS[i][2])}),
             'base': b24, 'prev': len(v48), 'media7': round(sum(prev) / max(1, len(prev)), 1),
-            'media7b': round(sum(bd.get(x, 0) for x in dias8[:-1]) / max(1, len(dias8) - 1), 1) if pid in CAT['nivel1'] else None, 'tope': b24 >= 95 or any(s[0] == pid and s[1] == 'p1' for s in SAT),
+            'media7b': round(sum(d[x][3] for x in dias8[:-1]) / max(1, len(dias8) - 1), 1) if pid in CAT['nivel1'] else None, 'tope': b24 >= 95 or any(s[0] == pid and s[1] == 'p1' for s in SAT),
             'fuentes': fu.most_common(8), 'horas': horas, 'n': n, 'sent': [se['P'], se['N'], se['U']], 'post': [po['F'], po['C'], po['N']],
             'emo': dict(em), 'tem': dict(te), 'agenda17': sum(1 for i in CORPUS if titular(pid, ITEMS[i][0])), 'dias': d}
     tot = sum(s['vol'] for s in polstats.values()) or 1
@@ -457,7 +460,8 @@ def publicar():
         json.dump({'fecha': d, 'menciones': ms}, open(os.path.join(DATA, 'dia-%s.json' % d), 'w'), ensure_ascii=False, separators=(',', ':'))
         dias_pub.append(d)
     for d in (dias8 if INICIAL else dias8[-2:]):   # histórico compacto por fecha
-        json.dump({'fecha': d, 'vol': {pid: s['dias'][d][0] for pid, s in polstats.items()}, 'tit': {pid: s['dias'][d][1] for pid, s in polstats.items()}, 'cat': {pid: s['dias'][d][2] for pid, s in polstats.items()}},
+        json.dump({'fecha': d, 'vol': {pid: s['dias'][d][0] for pid, s in polstats.items()}, 'tit': {pid: s['dias'][d][1] for pid, s in polstats.items()}, 'cat': {pid: s['dias'][d][2] for pid, s in polstats.items()},
+                   'base': {pid: s['dias'][d][3] for pid, s in polstats.items()}},
                   open(os.path.join(DATA, 'hist-%s.json' % d), 'w'), separators=(',', ':'))
     # ---- serie ----
     serie = {'dias': dias8, 'vol': {pid: [s['dias'][d][0] for d in dias8] for pid, s in polstats.items()}, 'tit': {pid: [s['dias'][d][1] for d in dias8] for pid, s in polstats.items()},
