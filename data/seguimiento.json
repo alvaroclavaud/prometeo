@@ -8,8 +8,18 @@
   "sanchez",
   "feijoo",
   "abascal",
-  "colau"
+  "colau",
+  "semper"
  ],
+ "canales": {
+  "wikipedia": true,
+  "bluesky": true,
+  "x": true,
+  "youtube": true,
+  "telegram": true,
+  "meneame": true,
+  "google": true
+ },
  "partidos": {
   "PSOE": "#d9342b",
   "PSC": "#d9342b",
