@@ -71,7 +71,7 @@ function calcular() {
   const dias = diasRango(), ms = menciones(), pol = {};
   for (const p of D.cat.politicos) {
     const u = D.ult.pol[p.id] || {}, s = { n: 0, sent: [0, 0, 0], post: [0, 0, 0], emo: {}, tem: {}, fu: {}, wiki: u.wiki || 0, wiki7: u.wiki7 || 0, agenda17: u.agenda17 || 0 };
-    if (S.rango === '24h') Object.assign(s, { vol: u.vol || 0, tit: u.tit || 0, cat: u.cat || 0, m17: u.medios17 || 0, media7: u.media7, tope: u.tope, base: u.base });
+    if (S.rango === '24h') Object.assign(s, { vol: u.vol || 0, tit: u.tit || 0, cat: u.cat || 0, m17: u.medios17 || 0, media7: u.media7, media7b: u.media7b, tope: u.tope, base: u.base });
     else { s.vol = s.tit = s.cat = 0; dias.forEach(d => { s.vol += valDia('vol', p.id, d); s.tit += valDia('tit', p.id, d); s.cat += valDia('cat', p.id, d); }); s.m17 = null; }
     pol[p.id] = s;
   }
@@ -156,10 +156,10 @@ V.politicos = () => {
   const mx = Math.max(1, ...rows.map(r => r[1].vol)), amb = [...new Set(D.cat.politicos.map(p => p.ambito))];
   return `<div class="row between"><h2>Políticos</h2><div class="row"><input class="inp" id="fp-q" placeholder="Buscar nombre, partido o cargo" value="${esc(S.fp.q)}" aria-label="Buscar"><div class="seg" id="fp-amb"><button data-a="" class="${S.fp.amb ? '' : 'on'}">Todos</button>${amb.map(a => `<button data-a="${a}" class="${S.fp.amb === a ? 'on' : ''}">${a}</button>`).join('')}</div></div></div>
   <div class="card scroll"><table><thead><tr><th>#</th><th data-o="nom">Nombre</th><th data-o="vol">Noticias</th><th class="r" data-o="var" title="Frente a su media diaria de la última semana">Variación</th><th class="r" data-o="tit">Titulares</th><th class="r" data-o="cat">17 cabeceras</th><th data-o="neg">Tono de titulares</th>${on('wikipedia') ? '<th class="r" data-o="wiki">Wikipedia</th>' : ''}<th title="Seguimiento en profundidad">Nivel 1</th></tr></thead><tbody>
-  ${rows.map(([p, s], i) => { const v = S.rango === '24h' && s.media7 && !s.tope ? s.vol / s.media7 : null;
+  ${rows.map(([p, s], i) => { const v = S.rango === '24h' ? variacion(s) : null;
     return `<tr class="clic" data-pol="${p.id}"><td class="num muted">${i + 1}</td><td>${nomP(p)}<div class="xs muted">${esc(p.partido)} · ${esc(p.cargo)}</div></td><td><div class="row" style="gap:8px;flex-wrap:nowrap"><span class="bar" style="width:110px"><span style="width:${100 * s.vol / mx}%"></span></span><span class="num">${N(s.vol)}</span></div></td><td class="r num">${v == null ? '<span class="muted">–</span>' : `<span style="color:${v >= 2 ? 'var(--neg)' : 'inherit'}">×${N1(v)}</span>`}</td><td class="r num">${N(s.tit)}</td><td class="r num">${N(s.cat)}</td><td><div class="row" style="gap:6px;flex-wrap:nowrap"><span style="width:80px">${tono(s.sent, s.n)}</span><span class="xs muted num">${s.n ? 'n=' + s.n : ''}</span></div></td>${on('wikipedia') ? `<td class="r num">${N(s.wiki)}</td>` : ''}<td><button class="chip ${n1.includes(p.id) ? 'sel' : ''}" data-n1="${p.id}" title="Seguir en profundidad">${n1.includes(p.id) ? 'Sí' : 'No'}</button></td></tr>`; }).join('')}
   </tbody></table></div>
-  <p class="muted small">Noticias: medios españoles que mencionan a la persona (Google News). Titulares: su nombre aparece en el titular. Variación: frente a su media diaria de los siete días anteriores; no se calcula cuando la consulta alcanza el tope de 100 resultados. Tono: titulares clasificados con IA; n indica el tamaño de la muestra.</p>`;
+  <p class="muted small">Noticias: medios españoles que mencionan a la persona (Google News). Titulares: su nombre aparece en el titular. Variación: frente a su media diaria de los siete días anteriores; en el nivel 1 se compara solo la búsqueda general, sin las consultas por cabecera; no se calcula cuando la consulta alcanza el tope de 100 resultados. Tono: titulares clasificados con IA; n indica el tamaño de la muestra.</p>`;
 };
 function detallePol(id) {
   const p = P(id), s = ST.pol[id], u = D.ult.pol[id] || {}, ms = ST.ms.filter(m => m.p.includes(id)).sort((a, b) => b.ts - a.ts), b = D.ult.bsky[id];
@@ -266,6 +266,8 @@ const TARJ = [
   { id: 'vox', t: 'Ranking de presencia · Vox', partido: 'Vox', texto: () => textoPartido('Vox') },
   { id: 'zona', t: 'Zona caliente', texto: () => { const t = D.tid.inmigracion, s = D.ult.tem.inmigracion, z = Object.entries(s.prov).sort((a, b) => b[1].idx - a[1].idx)[0]; return `${D.prn[z[0]]} es hoy la zona caliente de la conversación sobre ${t.nombre.toLowerCase()}: ${z[1].tope ? 'más de ' : ''}${z[1].n} noticias en ${s.ventana}, ${N1(z[1].idx)} veces lo esperable para su población. Mapa de ${CFG.marca.nombre}.`; } }
 ];
+// variación frente a la semana: en el nivel 1, solo la búsqueda general (las consultas por cabecera la inflarían)
+const variacion = s => s.tope ? null : s.media7b != null ? (s.media7b >= 1 ? s.base / s.media7b : null) : (s.media7 ? s.vol / s.media7 : null);
 const delPartido = par => D.cat.politicos.filter(p => p.partido === par && D.ult.pol[p.id]).map(p => [p, D.ult.pol[p.id]]).sort((a, b) => b[1].vol - a[1].vol);
 const dePartido = par => par === 'PP' ? 'del PP' : 'de ' + par;
 function textoPartido(par) {
@@ -355,7 +357,7 @@ function persona(c, pid, ac, ink, mu) {           // tarjeta exclusiva de una pe
   c.fillStyle = ac; c.font = '800 176px Archivo, Arial'; const num = N(s.vol); c.fillText(num, 64, 262); const wv = c.measureText(num).width;
   const x2 = 70 + wv + 36; c.fillStyle = ink; c.font = '600 36px IBM Plex Sans, Arial'; c.fillText('noticias en medios', x2, 296); c.fillText('españoles', x2, 340);
   c.fillStyle = mu; c.font = '500 28px IBM Plex Sans, Arial'; c.fillText(N1(s.cuota) + ' % de la conversación', x2, 392);
-  if (s.media7 && !s.tope) { const v = s.vol / s.media7; c.fillStyle = v >= 1.5 ? ac : mu; c.font = '600 26px IBM Plex Sans, Arial'; c.fillText('×' + N1(v) + ' sobre su media diaria (' + N1(s.media7) + ')', 70, 470); }
+  const v = variacion(s); if (v != null) { c.fillStyle = v >= 1.5 ? ac : mu; c.font = '600 26px IBM Plex Sans, Arial'; c.fillText(s.media7b != null ? 'Búsqueda general: ' + N(s.base) + ' noticias hoy frente a ' + N1(s.media7b) + ' de media diaria (×' + N1(v) + ')' : '×' + N1(v) + ' sobre su media diaria (' + N1(s.media7) + ')', 70, 470); }
   const b = D.ult.bsky && D.ult.bsky[pid];
   const kpi = [[N(s.tit), 'titulares con su nombre'], [s.medios17 + ' de 17', 'cabeceras de referencia'],
     on('wikipedia') ? [N(s.wiki), 'visitas en Wikipedia ayer'] : b && on('bluesky') ? [N(b.n) + (b.tope ? '+' : ''), 'publicaciones en Bluesky'] : [N1(s.media7 || 0), 'noticias al día (media 7 días)']];

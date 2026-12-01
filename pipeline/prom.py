@@ -265,8 +265,10 @@ def publicar():
             c = LAB.get(i, {}).get(pid)
             if c: n += 1; se[c[0]] += 1; po[c[1]] += 1; em[c[2]] += 1; te[c[3]] += 1
         prev = [d[x][0] for x in dias8[:-1]]
+        bd = collections.Counter(dia(ITEMS[i][3]) for i in base)     # solo la búsqueda general: sin las consultas por cabecera del nivel 1
         polstats[pid] = {'vol': len(v24), 'tit': len(t24), 'cat': sum(1 for i in t24 if medio(ITEMS[i][2])), 'medios17': len({medio(ITEMS[i][2]) for i in t24 if medio(ITEMS[i][2])}),
-            'base': b24, 'prev': len(v48), 'media7': round(sum(prev) / max(1, len(prev)), 1), 'tope': b24 >= 95 or any(s[0] == pid and s[1] == 'p1' for s in SAT),
+            'base': b24, 'prev': len(v48), 'media7': round(sum(prev) / max(1, len(prev)), 1),
+            'media7b': round(sum(bd.get(x, 0) for x in dias8[:-1]) / max(1, len(dias8) - 1), 1) if pid in CAT['nivel1'] else None, 'tope': b24 >= 95 or any(s[0] == pid and s[1] == 'p1' for s in SAT),
             'fuentes': fu.most_common(8), 'horas': horas, 'n': n, 'sent': [se['P'], se['N'], se['U']], 'post': [po['F'], po['C'], po['N']],
             'emo': dict(em), 'tem': dict(te), 'agenda17': sum(1 for i in CORPUS if titular(pid, ITEMS[i][0])), 'dias': d}
     tot = sum(s['vol'] for s in polstats.values()) or 1
@@ -397,8 +399,10 @@ def publicar():
     def alerta(tipo, sev, titulo, detalle, ref=None): al.append({'id': hashlib.sha1((HOY + tipo + titulo).encode()).hexdigest()[:10], 'tipo': tipo, 'sev': sev, 'titulo': titulo, 'detalle': detalle, 'ref': ref, 'fecha': HOY})
     for p in POLS:
         s = polstats[p['id']]
-        if s['media7'] >= 5 and s['vol'] >= 20 and s['vol'] >= 2 * s['media7'] and not s['tope']:
-            alerta('pico', 2, 'Pico de presencia: %s' % p['nombre'], '%d noticias en 24 h frente a una media de %s al día en la última semana.' % (s['vol'], str(s['media7']).replace('.', ',')), {'pol': p['id']})
+        # nivel 1: se compara solo la búsqueda general (las consultas por cabecera inflarían el pico al entrar en el nivel 1)
+        vr, mr, qu = (s['base'], s['media7b'], ' en la búsqueda general') if s.get('media7b') is not None else (s['vol'], s['media7'], '')
+        if mr >= 5 and vr >= 20 and vr >= 2 * mr and not s['tope']:
+            alerta('pico', 2, 'Pico de presencia: %s' % p['nombre'], '%d noticias en 24 h%s frente a una media de %s al día en la última semana.' % (vr, qu, str(mr).replace('.', ',')), {'pol': p['id']})
         if s['n'] >= 10 and s['sent'][1] / s['n'] >= 0.6:
             alerta('tono', 2, 'Titulares mayoritariamente negativos: %s' % p['nombre'], '%d de %d titulares clasificados en 24 h tienen tono negativo.' % (s['sent'][1], s['n']), {'pol': p['id']})
         if s['medios17'] >= 12:
