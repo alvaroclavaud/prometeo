@@ -20,13 +20,28 @@ const D = { dias: {}, hist: {} };            // datos publicados
 const S = { vista: 'resumen', rango: '24h', desde: '', hasta: '', pol: null, tema: 'inmigracion', prov: null, mapaModo: 'idx', orden: 'vol', dir: -1, f: { q: '', pol: '', tema: '', tono: '', post: '', solo17: false, pend: false, pag: 1 }, fp: { amb: '', q: '' } };
 let CAP = { db: null, sample: null, downloads: null };
 const FUERA = !(window.claude && window.claude.use);   // alojado fuera de Claude (web propia): sin IA en el panel, descargas directas
-let CFG = { marca: { nombre: 'Prometeo', color: '' }, nivel1: null, extra: [], temasExtra: [], cargos: {}, umbrales: { pico: 2, negativo: 60, portada: 12 }, argumentario: '' };
+let CFG = { marca: { nombre: 'Prometeo', color: '' }, nivel1: null, extra: [], temasExtra: [], cargos: {}, umbrales: { pico: 2, negativo: 60, portada: 12 }, argumentario: '', canales: null };
 let CORR = {};                     // correcciones y clasificaciones hechas desde el panel: {idMencion: {clave: 'NCIL'}}
 let LEIDAS = {}; let BORR = [];
 const P = id => D.pid[id];
 const colorP = p => (D.cat.partidos[p.partido] || '#888');
 const nivel1 = () => (CFG.nivel1 && CFG.nivel1.length ? CFG.nivel1 : D.cat.nivel1).filter(id => D.pid[id]);
 const etq = (m, k) => (CORR[m.id] && CORR[m.id][k]) || (m.c && m.c[k]) || '';
+/* canales activables desde Ajustes: un canal apagado desaparece de vistas, alertas, tarjetas, IA e informe */
+const CANALES = [['wikipedia', 'Wikipedia', 'Interés ciudadano'], ['bluesky', 'Bluesky', ''], ['x', 'X · tendencias de España', ''], ['youtube', 'YouTube · canales públicos', ''], ['telegram', 'Telegram · canales públicos', ''], ['meneame', 'Menéame', ''], ['google', 'Google · búsquedas en alza', '']];
+const REDES = ['bluesky', 'x', 'youtube', 'telegram', 'meneame', 'google'];
+function on(k) { const v = (CFG.canales || {})[k]; if (typeof v === 'boolean') return v; return (((D.cat || {}).canales) || {})[k] !== false; }
+const ALC = { viral: 'bluesky', tendencia: 'x', atencion: 'wikipedia' };      // alertas que dependen de un canal
+const alertasOn = () => D.ult.alertas.filter(a => !ALC[a.tipo] || on(ALC[a.tipo]));
+const PAL = { wikipedia: /wikipedia|inter[eé]s ciudadano/i, bluesky: /bluesky/i, x: /\bX\b/, youtube: /youtube/i, telegram: /telegram/i, meneame: /men[eé]ame/i, google: /b[uú]squedas en alza|google trends/i };
+const apagados = () => Object.keys(PAL).filter(k => !on(k));
+function limpiar(t) { const off = apagados(); if (!t || !off.length) return t || ''; return t.split(/(?<=[.!?»…])\s+(?=[A-ZÁÉÍÓÚÑ«¿¡"])/).filter(f => !off.some(k => PAL[k].test(f))).join(' '); }
+function infLimpio(i) {             // el informe sin las frases de los canales apagados
+  if (!i) return i; const off = apagados(), fuera = t => off.some(k => PAL[k].test(t || ''));
+  if (!off.length) return i;
+  return Object.assign({}, i, { entradilla: limpiar(i.entradilla), claves: i.claves.filter(c => !fuera(c.t)).map(c => ({ t: c.t, d: limpiar(c.d) })).filter(c => c.d),
+    lideres: i.lideres.map(l => ({ id: l.id, texto: limpiar(l.texto) })), temas: i.temas.map(l => ({ id: l.id, texto: limpiar(l.texto) })), redes: limpiar(i.redes || ''), vigilar: i.vigilar.filter(v => !fuera(v)), metodo: limpiar(i.metodo || '') });
+}
 const enlace = m => m.l ? 'https://news.google.com/rss/articles/' + m.l + '?oc=5' : 'https://news.google.com/search?q=' + encodeURIComponent('"' + m.t + '"') + '&hl=es&gl=ES&ceid=ES:es';
 
 /* ---------- carga ---------- */
@@ -96,12 +111,12 @@ function filaMencion(m, foco) {
   return `<div class="men"><a class="t" href="${enlace(m)}" target="_blank" rel="noopener">${esc(m.t)}</a><div class="meta"><b>${esc(m.s)}</b><span>${hora(m.ts)}</span>${pols.map(p => `<span class="chip"><span class="dot" style="background:${colorP(p)}"></span>${esc(p.alias[0])}</span>`).join('')}${m.k.map(k => `<span class="chip">${esc((D.tid[k] || {}).nombre || k)}</span>`).join('')}${chips}<button class="chip" data-imp="${m.id}" title="Preparar una respuesta">Responder</button></div></div>`;
 }
 function filaAlerta(a) { return `<div class="alerta ${LEIDAS[a.id] ? 'leida' : ''}"><span class="sev s${a.sev}"></span><div style="flex:1"><b>${esc(a.titulo)}</b><p class="small muted">${esc(a.detalle)}</p></div>${a.ref && a.ref.pol ? `<button class="btn sm" data-pol="${a.ref.pol}">Ver</button>` : a.ref && a.ref.tema ? `<button class="btn sm" data-tema="${a.ref.tema}">Ver</button>` : a.ref && a.ref.u ? `<a class="btn sm" href="${esc(a.ref.u)}" target="_blank" rel="noopener">Abrir</a>` : ''}</div>`; }
-const alertasVivas = () => D.ult.alertas.filter(a => !LEIDAS[a.id]);
+const alertasVivas = () => alertasOn().filter(a => !LEIDAS[a.id]);
 
 /* ---------- vistas ---------- */
 const V = {};
 V.resumen = () => {
-  const inf = D.ult.informe, n1 = nivel1(), cl = Object.values(ST.pol).reduce((a, s) => a + s.n, 0);
+  const inf = infLimpio(D.ult.informe), n1 = nivel1(), cl = Object.values(ST.pol).reduce((a, s) => a + s.n, 0);
   const cuotaTrio = n1.reduce((a, id) => a + ST.pol[id].cuota, 0);
   const rank = D.cat.politicos.map(p => [p, ST.pol[p.id]]).sort((a, b) => b[1].vol - a[1].vol).slice(0, 15), mx = rank[0][1].vol || 1;
   return `
@@ -118,7 +133,7 @@ V.resumen = () => {
   <div class="grid ${n1.length === 4 ? 'g2' : 'g3'}">${n1.map(id => { const p = P(id), s = ST.pol[id], sv = D.serie.tit[id] || [], h = D.ult.historias.find(x => x.p.includes(id));
     return `<div class="card lider"><div class="row between">${nomP(p)}<button class="btn sm" data-pol="${id}">Detalle</button></div><div class="row between" style="align-items:flex-end"><div><div class="big num">${N(s.vol)}</div><div class="muted small">noticias · ${N1(s.cuota)} % de cuota</div></div>${spark(sv, 120, 36, colorP(p))}</div>
       <div>${tono(s.sent, s.n)}<div class="row between xs muted" style="margin-top:4px"><span>${s.n ? pct(s.sent[0], s.n) + ' % positivo · ' + pct(s.sent[1], s.n) + ' % negativo' : ''}</span><span>n = ${s.n}</span></div></div>
-      <div class="kv"><span>Titulares con su nombre</span><span class="num">${N(s.tit)}</span><span>En las 17 cabeceras</span><span class="num">${N(s.cat)}${s.m17 != null ? ' · ' + s.m17 + ' de 17' : ''}</span><span>Postura a favor / en contra</span><span class="num">${s.post[0]} / ${s.post[1]}</span><span>Visitas en Wikipedia (ayer)</span><span class="num">${N(s.wiki)} <span class="${s.wiki >= s.wiki7 ? '' : 'muted'}">(${s.wiki7 ? (s.wiki >= s.wiki7 ? '+' : '') + pct(s.wiki - s.wiki7, s.wiki7) + ' %' : '–'})</span></span></div>
+      <div class="kv"><span>Titulares con su nombre</span><span class="num">${N(s.tit)}</span><span>En las 17 cabeceras</span><span class="num">${N(s.cat)}${s.m17 != null ? ' · ' + s.m17 + ' de 17' : ''}</span><span>Postura a favor / en contra</span><span class="num">${s.post[0]} / ${s.post[1]}</span>${on('wikipedia') ? `<span>Visitas en Wikipedia (ayer)</span><span class="num">${N(s.wiki)} <span class="${s.wiki >= s.wiki7 ? '' : 'muted'}">(${s.wiki7 ? (s.wiki >= s.wiki7 ? '+' : '') + pct(s.wiki - s.wiki7, s.wiki7) + ' %' : '–'})</span></span>` : ''}</div>
       ${h && S.rango === '24h' ? `<p class="small"><span class="muted">Historia más repetida:</span> ${esc(h.t)} <span class="muted">(${h.medios} medios)</span></p>` : ''}</div>`; }).join('')}</div>
   <div class="grid g21">
     <div class="card"><div class="row between"><h3>Presencia en medios</h3><a class="btn sm" href="#politicos">Ver los ${D.cat.politicos.length}</a></div><p class="muted small" style="margin:2px 0 10px">Noticias de medios españoles que mencionan a cada persona.</p>
@@ -133,15 +148,16 @@ V.resumen = () => {
 };
 V.politicos = () => {
   if (S.pol && P(S.pol)) return detallePol(S.pol);
+  if (S.orden === 'wiki' && !on('wikipedia')) S.orden = 'vol';
   const q = S.fp.q.toLowerCase(), n1 = nivel1();
   let rows = D.cat.politicos.filter(p => (!S.fp.amb || p.ambito === S.fp.amb) && (!q || (p.nombre + ' ' + p.partido + ' ' + p.cargo).toLowerCase().includes(q))).map(p => [p, ST.pol[p.id]]);
   const val = { vol: r => r[1].vol, tit: r => r[1].tit, cat: r => r[1].cat, neg: r => r[1].n ? r[1].sent[1] / r[1].n : -1, wiki: r => r[1].wiki, nom: r => r[0].nombre, var: r => r[1].media7 ? r[1].vol / r[1].media7 : 0 }[S.orden];
   rows.sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * S.dir);
   const mx = Math.max(1, ...rows.map(r => r[1].vol)), amb = [...new Set(D.cat.politicos.map(p => p.ambito))];
   return `<div class="row between"><h2>Políticos</h2><div class="row"><input class="inp" id="fp-q" placeholder="Buscar nombre, partido o cargo" value="${esc(S.fp.q)}" aria-label="Buscar"><div class="seg" id="fp-amb"><button data-a="" class="${S.fp.amb ? '' : 'on'}">Todos</button>${amb.map(a => `<button data-a="${a}" class="${S.fp.amb === a ? 'on' : ''}">${a}</button>`).join('')}</div></div></div>
-  <div class="card scroll"><table><thead><tr><th>#</th><th data-o="nom">Nombre</th><th data-o="vol">Noticias</th><th class="r" data-o="var" title="Frente a su media diaria de la última semana">Variación</th><th class="r" data-o="tit">Titulares</th><th class="r" data-o="cat">17 cabeceras</th><th data-o="neg">Tono de titulares</th><th class="r" data-o="wiki">Wikipedia</th><th title="Seguimiento en profundidad">Nivel 1</th></tr></thead><tbody>
+  <div class="card scroll"><table><thead><tr><th>#</th><th data-o="nom">Nombre</th><th data-o="vol">Noticias</th><th class="r" data-o="var" title="Frente a su media diaria de la última semana">Variación</th><th class="r" data-o="tit">Titulares</th><th class="r" data-o="cat">17 cabeceras</th><th data-o="neg">Tono de titulares</th>${on('wikipedia') ? '<th class="r" data-o="wiki">Wikipedia</th>' : ''}<th title="Seguimiento en profundidad">Nivel 1</th></tr></thead><tbody>
   ${rows.map(([p, s], i) => { const v = S.rango === '24h' && s.media7 && !s.tope ? s.vol / s.media7 : null;
-    return `<tr class="clic" data-pol="${p.id}"><td class="num muted">${i + 1}</td><td>${nomP(p)}<div class="xs muted">${esc(p.partido)} · ${esc(p.cargo)}</div></td><td><div class="row" style="gap:8px;flex-wrap:nowrap"><span class="bar" style="width:110px"><span style="width:${100 * s.vol / mx}%"></span></span><span class="num">${N(s.vol)}</span></div></td><td class="r num">${v == null ? '<span class="muted">–</span>' : `<span style="color:${v >= 2 ? 'var(--neg)' : 'inherit'}">×${N1(v)}</span>`}</td><td class="r num">${N(s.tit)}</td><td class="r num">${N(s.cat)}</td><td><div class="row" style="gap:6px;flex-wrap:nowrap"><span style="width:80px">${tono(s.sent, s.n)}</span><span class="xs muted num">${s.n ? 'n=' + s.n : ''}</span></div></td><td class="r num">${N(s.wiki)}</td><td><button class="chip ${n1.includes(p.id) ? 'sel' : ''}" data-n1="${p.id}" title="Seguir en profundidad">${n1.includes(p.id) ? 'Sí' : 'No'}</button></td></tr>`; }).join('')}
+    return `<tr class="clic" data-pol="${p.id}"><td class="num muted">${i + 1}</td><td>${nomP(p)}<div class="xs muted">${esc(p.partido)} · ${esc(p.cargo)}</div></td><td><div class="row" style="gap:8px;flex-wrap:nowrap"><span class="bar" style="width:110px"><span style="width:${100 * s.vol / mx}%"></span></span><span class="num">${N(s.vol)}</span></div></td><td class="r num">${v == null ? '<span class="muted">–</span>' : `<span style="color:${v >= 2 ? 'var(--neg)' : 'inherit'}">×${N1(v)}</span>`}</td><td class="r num">${N(s.tit)}</td><td class="r num">${N(s.cat)}</td><td><div class="row" style="gap:6px;flex-wrap:nowrap"><span style="width:80px">${tono(s.sent, s.n)}</span><span class="xs muted num">${s.n ? 'n=' + s.n : ''}</span></div></td>${on('wikipedia') ? `<td class="r num">${N(s.wiki)}</td>` : ''}<td><button class="chip ${n1.includes(p.id) ? 'sel' : ''}" data-n1="${p.id}" title="Seguir en profundidad">${n1.includes(p.id) ? 'Sí' : 'No'}</button></td></tr>`; }).join('')}
   </tbody></table></div>
   <p class="muted small">Noticias: medios españoles que mencionan a la persona (Google News). Titulares: su nombre aparece en el titular. Variación: frente a su media diaria de los siete días anteriores; no se calcula cuando la consulta alcanza el tope de 100 resultados. Tono: titulares clasificados con IA; n indica el tamaño de la muestra.</p>`;
 };
@@ -149,10 +165,10 @@ function detallePol(id) {
   const p = P(id), s = ST.pol[id], u = D.ult.pol[id] || {}, ms = ST.ms.filter(m => m.p.includes(id)).sort((a, b) => b.ts - a.ts), b = D.ult.bsky[id];
   const wd = D.serie.wikiDias, wv = D.serie.wiki[id] || [], fu = Object.entries(s.fu).sort((a, b) => b[1] - a[1]).slice(0, 8);
   return `<div class="row between"><div class="row"><button class="btn sm" data-volver="1">← Todos</button><h2>${esc(p.nombre)}</h2><span class="chip"><span class="dot" style="background:${colorP(p)}"></span>${esc(p.partido)}</span></div><span class="muted small">${esc(p.cargo)} · ${esc(p.territorio)}</span></div>
-  <div class="grid g4"><div class="card tile"><div class="v num">${N(s.vol)}</div><div class="l">noticias · ${N1(s.cuota)} % de cuota</div></div><div class="card tile"><div class="v num">${N(s.tit)}</div><div class="l">titulares con su nombre${s.m17 != null ? ' · ' + s.m17 + ' de 17 cabeceras' : ''}</div></div><div class="card tile"><div class="v num">${s.n ? pct(s.sent[1], s.n) + ' %' : '–'}</div><div class="l">titulares negativos (n = ${s.n})</div></div><div class="card tile"><div class="v num">${N(s.wiki)}</div><div class="l">visitas en Wikipedia ayer · media ${N(s.wiki7)}</div></div></div>
-  <div class="grid g2">
+  <div class="grid g4"><div class="card tile"><div class="v num">${N(s.vol)}</div><div class="l">noticias · ${N1(s.cuota)} % de cuota</div></div><div class="card tile"><div class="v num">${N(s.tit)}</div><div class="l">titulares con su nombre${s.m17 != null ? ' · ' + s.m17 + ' de 17 cabeceras' : ''}</div></div><div class="card tile"><div class="v num">${s.n ? pct(s.sent[1], s.n) + ' %' : '–'}</div><div class="l">titulares negativos (n = ${s.n})</div></div>${on('wikipedia') ? `<div class="card tile"><div class="v num">${N(s.wiki)}</div><div class="l">visitas en Wikipedia ayer · media ${N(s.wiki7)}</div></div>` : `<div class="card tile"><div class="v num">${s.media7 != null ? N1(s.media7) : '–'}</div><div class="l">noticias al día de media en la semana anterior</div></div>`}</div>
+  <div class="grid ${on('wikipedia') ? 'g2' : ''}">
     <div class="card"><h3>Noticias por día</h3><p class="muted small">Noticias que lo mencionan y titulares con su nombre.</p>${lineas([{ v: D.serie.vol[id] || [], c: 'var(--ink)' }, { v: D.serie.tit[id] || [], c: colorP(p) }], D.serie.dias.map(diaCorto))}<div class="row xs muted"><span><span class="dot" style="background:var(--ink)"></span> Noticias</span><span><span class="dot" style="background:${colorP(p)}"></span> Titulares</span>${u.tope ? '<span>Las consultas diarias tienen un tope de 100 resultados.</span>' : ''}</div></div>
-    <div class="card"><h3>Interés ciudadano</h3><p class="muted small">Visitas diarias a su página de Wikipedia, últimos ${wd.length} días.</p>${lineas([{ v: wv, c: colorP(p) }], wd.map(diaCorto))}</div>
+    ${on('wikipedia') ? `<div class="card"><h3>Interés ciudadano</h3><p class="muted small">Visitas diarias a su página de Wikipedia, últimos ${wd.length} días.</p>${lineas([{ v: wv, c: colorP(p) }], wd.map(diaCorto))}</div>` : ''}
   </div>
   <div class="grid g3">
     <div class="card"><h3>Tono y postura</h3><div style="margin:10px 0 6px">${tono(s.sent, s.n)}</div><div class="kv"><span>Positivo</span><span class="num">${s.sent[0]}</span><span>Neutro</span><span class="num">${s.sent[2]}</span><span>Negativo</span><span class="num">${s.sent[1]}</span><span>A favor</span><span class="num">${s.post[0]}</span><span>En contra</span><span class="num">${s.post[1]}</span><span>Informativo</span><span class="num">${s.post[2]}</span></div><p class="xs muted" style="margin-top:8px">El tono describe cómo queda en el titular, incluidos los ataques de rivales. No es una encuesta.</p></div>
@@ -163,7 +179,7 @@ function detallePol(id) {
     <div class="card"><div class="row between"><h3>Titulares (${N(ms.length)})</h3><button class="btn sm ${CAP.sample ? '' : 'hide'}" data-ia-pol="${id}">Clasificar pendientes con IA</button></div><div class="lista">${ms.slice(0, 40).map(m => filaMencion(m, id)).join('') || '<p class="muted small" style="padding:10px 0">Sin titulares en este periodo.</p>'}</div>${ms.length > 40 ? `<p class="small muted" style="margin-top:8px">Se muestran los 40 más recientes. <a href="#menciones" data-ir-men="${id}">Ver todos en Menciones</a>.</p>` : ''}</div>
     <div style="display:flex;flex-direction:column;gap:14px">
       <div class="card"><h3>Medios que más titulan</h3><div style="margin-top:8px;display:flex;flex-direction:column;gap:5px">${fu.map(([k, v]) => `<div class="row small" style="gap:8px"><span style="width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(k)}</span><span class="bar" style="flex:1"><span style="width:${100 * v / fu[0][1]}%"></span></span><span class="num">${v}</span></div>`).join('') || '<p class="muted small">Sin datos.</p>'}</div></div>
-      ${b ? `<div class="card"><h3>Bluesky · 24 h</h3><div class="kv" style="margin:8px 0"><span>Publicaciones</span><span class="num">${b.n}${b.tope ? '+' : ''}</span><span>Me gusta</span><span class="num">${N(b.likes)}</span><span>Republicaciones</span><span class="num">${N(b.rep)}</span><span>Más difundidas a favor / en contra</span><span class="num">${b.post[0]} / ${b.post[1]}</span></div>${b.top.slice(0, 4).map(postB).join('')}</div>` : ''}
+      ${b && on('bluesky') ? `<div class="card"><h3>Bluesky · 24 h</h3><div class="kv" style="margin:8px 0"><span>Publicaciones</span><span class="num">${b.n}${b.tope ? '+' : ''}</span><span>Me gusta</span><span class="num">${N(b.likes)}</span><span>Republicaciones</span><span class="num">${N(b.rep)}</span><span>Más difundidas a favor / en contra</span><span class="num">${b.post[0]} / ${b.post[1]}</span></div>${b.top.slice(0, 4).map(postB).join('')}</div>` : ''}
     </div>
   </div>`;
 }
@@ -207,18 +223,19 @@ V.menciones = () => {
     <div class="lista">${ms.slice((f.pag - 1) * pp, f.pag * pp).map(m => filaMencion(m, f.pol || null)).join('') || '<p class="muted" style="padding:20px 0">Nada coincide con estos filtros.</p>'}</div></div>`;
 };
 V.redes = () => {
-  const x = D.ult.x, b = D.ult.bsky;
+  const x = D.ult.x, b = D.ult.bsky, act = REDES.filter(on), nom = { bluesky: 'Bluesky', x: 'X', youtube: 'YouTube', telegram: 'Telegram', meneame: 'Menéame', google: 'Google' };
+  if (!act.length) return `<h2>Redes y tendencias</h2><div class="card"><h3>Todos los canales de redes están desactivados</h3><p class="muted small" style="margin-top:6px">Puedes activarlos en <a href="#ajustes">Ajustes</a>. Los datos se siguen recogiendo y aparecerán con su histórico.</p></div>`;
+  const apag = REDES.filter(k => !on(k)), bl = on('bluesky') ? nivel1().filter(id => b[id]) : [];
+  const yt = on('youtube') ? vRed(D.ult.youtube, 'YouTube', 'yt', 'Vídeos') : '', tg = on('telegram') ? vRed(D.ult.telegram, 'Telegram', 'tg', 'Mensajes') : '';
+  const mn = on('meneame') ? `<div class="card"><h3>Menéame · lo más votado</h3><div class="lista">${D.ult.meneame.slice(0, 10).map(m => `<div class="men"><a class="t small" href="${esc(m.l)}" target="_blank" rel="noopener">${m.t.replace(/&#34;/g, '"').replace(/</g, '&lt;')}</a><div class="meta"><span class="num"><b>${N(m.votos)}</b> votos</span><span class="num">${N(m.com)} comentarios</span><span>${esc(m.sub)}</span>${m.p.map(id => `<span class="chip">${esc(P(id).alias[0])}</span>`).join('')}</div></div>`).join('')}</div></div>` : '';
+  const bt = on('bluesky') && D.cat.temas.some(t => b[t.id]), gg = on('google') || bt ? `<div class="card">${on('google') ? `<h3>Búsquedas en alza en Google · España</h3><div class="lista">${D.ult.google.map(g => `<div class="men"><div class="row between"><b>${esc(g.t)}</b><span class="chip num">${esc(g.trafico)} búsquedas</span></div>${g.noticias.slice(0, 1).map(n => `<a class="t small muted" href="${esc(n[2])}" target="_blank" rel="noopener">${esc(n[0])} · ${esc(n[1])}</a>`).join('')}</div>`).join('')}</div>` : ''}${bt ? `<h3 style="margin-top:${on('google') ? 14 : 0}px">Temas en Bluesky · 24 h</h3>${D.cat.temas.filter(t => b[t.id]).map(t => `<div class="row between small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(t.nombre)}</span><span class="num muted">${b[t.id].n}${b[t.id].tope ? '+' : ''} publicaciones · ${N(b[t.id].likes)} me gusta</span></div>`).join('')}` : ''}</div>` : '';
   return `<h2>Redes y tendencias</h2>
-  <div class="aviso">X no ofrece lectura gratuita de publicaciones, así que aquí se siguen sus tendencias hora a hora. Bluesky, Menéame y los canales públicos de YouTube y Telegram sí se leen completos. Ninguna de estas redes representa al conjunto del electorado: sirven para ver qué contenidos y argumentos se difunden.</div>
-  ${x ? `<div class="card"><div class="row between"><h3>Tendencias en X · España</h3><span class="muted small">Últimas ${x.horas} horas</span></div><p class="muted small" style="margin:4px 0 8px">Ahora mismo. En color, las relacionadas con el catálogo o los temas.</p><div class="x">${x.ahora.map(a => `<span class="chip ${a.p.length || a.k.length ? 'rel' : ''}" title="Puesto ${a.puesto} · ${a.horas} h en tendencias">${a.puesto}. ${esc(a.t)}</span>`).join('')}</div>
+  <div class="aviso">${on('x') ? 'X no ofrece lectura gratuita de publicaciones, así que aquí se siguen sus tendencias hora a hora. ' : ''}Ninguna de estas redes representa al conjunto del electorado: sirven para ver qué contenidos y argumentos se difunden.${apag.length ? ' Desactivados en Ajustes: ' + apag.map(k => nom[k]).join(', ') + '.' : ''}</div>
+  ${x && on('x') ? `<div class="card"><div class="row between"><h3>Tendencias en X · España</h3><span class="muted small">Últimas ${x.horas} horas</span></div><p class="muted small" style="margin:4px 0 8px">Ahora mismo. En color, las relacionadas con el catálogo o los temas.</p><div class="x">${x.ahora.map(a => `<span class="chip ${a.p.length || a.k.length ? 'rel' : ''}" title="Puesto ${a.puesto} · ${a.horas} h en tendencias">${a.puesto}. ${esc(a.t)}</span>`).join('')}</div>
     <h4 style="margin:14px 0 6px">Las que más horas llevan</h4><div class="x">${x.persistentes.slice(0, 24).map(a => `<span class="chip ${a.p.length || a.k.length ? 'rel' : ''}">${esc(a.t)} · ${a.horas} h</span>`).join('')}</div></div>` : ''}
-  <div class="grid ${nivel1().length === 4 ? 'g2' : 'g3'}">${nivel1().filter(id => b[id]).map(id => { const p = P(id), s = b[id]; return `<div class="card"><div class="row between">${nomP(p)}<span class="muted small">Bluesky · 24 h</span></div><div class="kv" style="margin:8px 0"><span>Publicaciones</span><span class="num">${s.n}${s.tope ? '+' : ''}</span><span>Me gusta</span><span class="num">${N(s.likes)}</span><span>Republicaciones</span><span class="num">${N(s.rep)}</span><span>Respuestas</span><span class="num">${N(s.resp)}</span><span>Más difundidas: a favor / en contra</span><span class="num">${s.post[0]} / ${s.post[1]} (n=${s.nclas})</span></div>${s.top.slice(0, 3).map(postB).join('')}</div>`; }).join('')}</div>
-  <div class="grid g2">${vRed(D.ult.youtube, 'YouTube', 'yt', 'Vídeos')}${vRed(D.ult.telegram, 'Telegram', 'tg', 'Mensajes')}</div>
-  <div class="grid g2">
-    <div class="card"><h3>Menéame · lo más votado</h3><div class="lista">${D.ult.meneame.slice(0, 10).map(m => `<div class="men"><a class="t small" href="${esc(m.l)}" target="_blank" rel="noopener">${m.t.replace(/&#34;/g, '"').replace(/</g, '&lt;')}</a><div class="meta"><span class="num"><b>${N(m.votos)}</b> votos</span><span class="num">${N(m.com)} comentarios</span><span>${esc(m.sub)}</span>${m.p.map(id => `<span class="chip">${esc(P(id).alias[0])}</span>`).join('')}</div></div>`).join('')}</div></div>
-    <div class="card"><h3>Búsquedas en alza en Google · España</h3><div class="lista">${D.ult.google.map(g => `<div class="men"><div class="row between"><b>${esc(g.t)}</b><span class="chip num">${esc(g.trafico)} búsquedas</span></div>${g.noticias.slice(0, 1).map(n => `<a class="t small muted" href="${esc(n[2])}" target="_blank" rel="noopener">${esc(n[0])} · ${esc(n[1])}</a>`).join('')}</div>`).join('')}</div>
-      <h3 style="margin-top:14px">Temas en Bluesky · 24 h</h3>${D.cat.temas.filter(t => b[t.id]).map(t => `<div class="row between small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${esc(t.nombre)}</span><span class="num muted">${b[t.id].n}${b[t.id].tope ? '+' : ''} publicaciones · ${N(b[t.id].likes)} me gusta</span></div>`).join('')}</div>
-  </div>`;
+  ${bl.length ? `<div class="grid ${bl.length === 4 ? 'g2' : 'g3'}">${bl.map(id => { const p = P(id), s = b[id]; return `<div class="card"><div class="row between">${nomP(p)}<span class="muted small">Bluesky · 24 h</span></div><div class="kv" style="margin:8px 0"><span>Publicaciones</span><span class="num">${s.n}${s.tope ? '+' : ''}</span><span>Me gusta</span><span class="num">${N(s.likes)}</span><span>Republicaciones</span><span class="num">${N(s.rep)}</span><span>Respuestas</span><span class="num">${N(s.resp)}</span><span>Más difundidas: a favor / en contra</span><span class="num">${s.post[0]} / ${s.post[1]} (n=${s.nclas})</span></div>${s.top.slice(0, 3).map(postB).join('')}</div>`; }).join('')}</div>` : ''}
+  ${yt || tg ? `<div class="grid ${yt && tg ? 'g2' : ''}">${yt}${tg}</div>` : ''}
+  ${mn || gg ? `<div class="grid ${mn && gg ? 'g2' : ''}">${mn}${gg}</div>` : ''}`;
 };
 function vRed(r, nombre, unidad, pieza) {
   if (!r) return `<div class="card"><h3>${nombre}</h3><p class="muted small">Sin datos en esta recogida.</p></div>`;
@@ -230,22 +247,36 @@ function vRed(r, nombre, unidad, pieza) {
     ${mal.length ? `<p class="xs muted" style="margin-top:8px">Sin datos en esta recogida: ${mal.map(c => esc(c.nombre)).join(', ')}.</p>` : ''}</div>`;
 }
 V.informe = () => {
-  const i = D.inf || D.ult.informe; if (!i) return '<h2>Informe diario</h2><p class="muted">Todavía no hay informe para esta fecha.</p>';
+  const i = infLimpio(D.inf || D.ult.informe); if (!i) return '<h2>Informe diario</h2><p class="muted">Todavía no hay informe para esta fecha.</p>';
   return `<div class="row between"><h2>Informe diario</h2><div class="row"><select class="inp" id="inf-fecha" aria-label="Fecha del informe">${fechas(masDias(D.est.ultima, -13) < (D.est.primerInforme || D.est.ultima) ? (D.est.primerInforme || D.est.ultima) : masDias(D.est.ultima, -13), D.est.ultima).reverse().map(d => `<option value="${d}" ${d === (D.infFecha || D.ult.fecha) ? 'selected' : ''}>${diaCorto(d)}</option>`).join('')}</select><button class="btn sm" id="inf-copiar">Copiar texto</button><button class="btn sm pri ${CAP.downloads || FUERA ? '' : 'hide'}" id="inf-pdf">Descargar PDF</button></div></div>
   <article class="card doc"><p class="muted small" style="text-transform:capitalize">${fD.format(new Date((D.infFecha || D.ult.fecha) + 'T12:00:00Z'))} · ${esc(CFG.marca.nombre)}</p><h2 style="margin:6px 0 10px">${esc(i.titular)}</h2>${i.autor ? `<p class="xs muted">Redactado con IA (${esc(i.autor)}) a partir de las cifras del día; cada número se ha comprobado contra los datos. Revísalo antes de difundirlo.</p>` : ''}<p>${esc(i.entradilla)}</p>
     <h3>Claves</h3>${i.claves.map(c => `<p><b>${esc(c.t)}.</b> ${esc(c.d)}</p>`).join('')}
     <h3>Seguimiento en profundidad</h3>${i.lideres.map(l => `<p><b>${esc((P(l.id) || {}).nombre || l.id)}.</b> ${esc(l.texto)}</p>`).join('')}
     <h3>Temas</h3>${i.temas.map(l => `<p><b>${esc((D.tid[l.id] || {}).nombre || l.id)}.</b> ${esc(l.texto)}</p>`).join('')}
-    <h3>Redes</h3><p>${esc(i.redes)}</p>
+    ${i.redes ? `<h3>Redes</h3><p>${esc(i.redes)}</p>` : ''}
     <h3>Qué vigilar</h3><ul style="margin:0 0 10px;padding-left:20px">${i.vigilar.map(v => `<li>${esc(v)}</li>`).join('')}</ul>
-    <h3>Cómo se ha medido</h3><p class="small muted">${esc(i.metodo)}</p></article>`;
+    <h3>Cómo se ha medido</h3><p class="small muted">${esc(i.metodo)}</p>${apagados().length ? `<p class="xs muted">Sin los canales desactivados en Ajustes: ${apagados().map(k => esc(CANALES.find(c => c[0] === k)[1])).join(', ')}.</p>` : ''}</article>`;
 };
-function textoInforme() { const i = D.inf || D.ult.informe; return [i.titular, '', i.entradilla, '', 'CLAVES', ...i.claves.map(c => '• ' + c.t + '. ' + c.d), '', 'SEGUIMIENTO EN PROFUNDIDAD', ...i.lideres.map(l => '• ' + ((P(l.id) || {}).nombre || l.id) + '. ' + l.texto), '', 'TEMAS', ...i.temas.map(l => '• ' + ((D.tid[l.id] || {}).nombre || l.id) + '. ' + l.texto), '', 'REDES', i.redes, '', 'QUÉ VIGILAR', ...i.vigilar.map(v => '• ' + v), '', 'CÓMO SE HA MEDIDO', i.metodo].join('\n'); }
+function textoInforme() { const i = infLimpio(D.inf || D.ult.informe); return [i.titular, '', i.entradilla, '', 'CLAVES', ...i.claves.map(c => '• ' + c.t + '. ' + c.d), '', 'SEGUIMIENTO EN PROFUNDIDAD', ...i.lideres.map(l => '• ' + ((P(l.id) || {}).nombre || l.id) + '. ' + l.texto), '', 'TEMAS', ...i.temas.map(l => '• ' + ((D.tid[l.id] || {}).nombre || l.id) + '. ' + l.texto), ...(i.redes ? ['', 'REDES', i.redes] : []), '', 'QUÉ VIGILAR', ...i.vigilar.map(v => '• ' + v), '', 'CÓMO SE HA MEDIDO', i.metodo].join('\n'); }
 const TARJ = [
   { id: 'ranking', t: 'Ranking de presencia', texto: () => { const r = D.cat.politicos.map(p => [p, D.ult.pol[p.id]]).sort((a, b) => b[1].vol - a[1].vol).slice(0, 3); return `¿De quién hablan los medios? En las últimas 24 horas, ${r[0][0].nombre} aparece en ${N(r[0][1].vol)} noticias, por delante de ${r[1][0].nombre} (${N(r[1][1].vol)}) y ${r[2][0].nombre} (${N(r[2][1].vol)}). Datos de ${CFG.marca.nombre} sobre medios españoles. #29N`; } },
   { id: 'tono', t: 'Tono de los titulares', texto: () => { const a = nivel1().map(id => `${P(id).alias[0]}: ${pct(D.ult.pol[id].sent[1], D.ult.pol[id].n)} % negativos`).join(' · '); return `Así tratan los titulares a los candidatos en el día de campaña: ${a}. Muestra de titulares de las últimas 24 horas clasificados por ${CFG.marca.nombre}. #29N`; } },
+  { id: 'semper', t: 'Borja Sémper', pid: 'semper', texto: () => textoPersona('semper') },
+  { id: 'pp', t: 'Ranking de presencia · PP', partido: 'PP', texto: () => textoPartido('PP') },
+  { id: 'vox', t: 'Ranking de presencia · Vox', partido: 'Vox', texto: () => textoPartido('Vox') },
   { id: 'zona', t: 'Zona caliente', texto: () => { const t = D.tid.inmigracion, s = D.ult.tem.inmigracion, z = Object.entries(s.prov).sort((a, b) => b[1].idx - a[1].idx)[0]; return `${D.prn[z[0]]} es hoy la zona caliente de la conversación sobre ${t.nombre.toLowerCase()}: ${z[1].tope ? 'más de ' : ''}${z[1].n} noticias en ${s.ventana}, ${N1(z[1].idx)} veces lo esperable para su población. Mapa de ${CFG.marca.nombre}.`; } }
 ];
+const delPartido = par => D.cat.politicos.filter(p => p.partido === par && D.ult.pol[p.id]).map(p => [p, D.ult.pol[p.id]]).sort((a, b) => b[1].vol - a[1].vol);
+const dePartido = par => par === 'PP' ? 'del PP' : 'de ' + par;
+function textoPartido(par) {
+  const r = delPartido(par); if (!r.length) return 'No hay nadie ' + dePartido(par) + ' en el catálogo.';
+  return `Presencia en medios dentro ${dePartido(par)}: en las últimas 24 horas, ${r[0][0].nombre} aparece en ${N(r[0][1].vol)} noticias${r[1] ? `, por delante de ${r[1][0].nombre} (${N(r[1][1].vol)})` : ''}${r[2] ? ` y ${r[2][0].nombre} (${N(r[2][1].vol)})` : ''}. Datos de ${CFG.marca.nombre} sobre medios españoles.`;
+}
+function textoPersona(pid) {
+  const p = P(pid), s = D.ult.pol[pid]; if (!p || !s) return 'Esta persona ya no está en el catálogo.';
+  const tn = s.n >= 5 ? ` De ${s.n} titulares clasificados, el ${pct(s.sent[1], s.n)} % tiene tono negativo y el ${pct(s.sent[0], s.n)} %, positivo.` : '';
+  return `${p.nombre} en los medios: ${N(s.vol)} noticias en las últimas 24 horas (${N1(s.cuota)} % de la conversación sobre los ${D.cat.politicos.length} políticos seguidos) y titulares en ${s.medios17} de las 17 cabeceras de referencia.${tn} Datos de ${CFG.marca.nombre}.`;
+}
 V.tarjetas = () => `<div class="row between"><h2>Tarjetas para redes</h2><span class="muted small">1080 × 1080 · con los datos de hoy</span></div>
   <p class="muted small">Imágenes listas para publicar en las cuentas de ${esc(CFG.marca.nombre)}, con un texto sugerido que puedes editar. La publicación es manual.</p>
   <div class="grid g3">${TARJ.map(t => `<div class="card tarj"><h3>${t.t}</h3><canvas id="cv-${t.id}" width="1080" height="1080"></canvas><textarea id="tx-${t.id}" aria-label="Texto sugerido">${esc(t.texto())}</textarea><div class="row"><button class="btn sm pri ${CAP.downloads || FUERA ? '' : 'hide'}" data-png="${t.id}">Descargar imagen</button><button class="btn sm" data-copiar="tx-${t.id}">Copiar texto</button><button class="btn sm ${CAP.sample ? '' : 'hide'}" data-ia-tx="${t.id}">Mejorar con IA</button></div></div>`).join('')}</div>`;
@@ -256,13 +287,15 @@ V.impacto = () => {
   <div class="grid g2"><div class="card"><h3>Argumentario y tono</h3><p class="muted small" style="margin:4px 0 8px">Mensajes clave, datos que se pueden citar y líneas que no se cruzan. La IA no saldrá de aquí.</p><textarea id="arg" style="min-height:170px" placeholder="Ejemplo: Hablamos en nombre de… Tres mensajes: 1)… 2)… 3)… Tono: firme y respetuoso, sin descalificar. Nunca mencionar…">${esc(CFG.argumentario)}</textarea><div class="row" style="margin-top:8px"><button class="btn sm pri" id="arg-guardar">Guardar argumentario</button><span class="muted small" id="arg-ok"></span></div></div>
     <div class="card"><h3>Redactar una respuesta</h3><div class="field" style="margin:8px 0"><label for="imp-sel">Titular o publicación a responder</label><select id="imp-sel"><option value="">Elige un titular negativo reciente…</option>${neg.slice(0, 120).map(m => `<option value="${m.id}" ${S.imp === m.id ? 'selected' : ''}>${esc(m.t.slice(0, 110))} — ${esc(m.s)}</option>`).join('')}</select></div>
       ${sel ? `<p class="small"><b>${esc(sel.s)}:</b> ${esc(sel.t)}</p>` : ''}
-      <div class="row" style="margin:8px 0"><select class="inp" id="imp-canal" aria-label="Canal"><option>X</option><option>Bluesky</option><option>Instagram</option><option>Nota de prensa</option></select><button class="btn pri" id="imp-redactar" ${CAP.sample && sel ? '' : 'disabled'}>Redactar borrador</button></div>
+      <div class="row" style="margin:8px 0"><select class="inp" id="imp-canal" aria-label="Canal">${on('x') ? '<option>X</option>' : ''}${on('bluesky') ? '<option>Bluesky</option>' : ''}<option>Instagram</option><option>Nota de prensa</option></select><button class="btn pri" id="imp-redactar" ${CAP.sample && sel ? '' : 'disabled'}>Redactar borrador</button></div>
       ${CAP.sample ? '' : '<p class="muted small">La redacción con IA está disponible en la versión del panel dentro de Claude. Aquí puedes escribir y guardar respuestas a mano.</p>'}
       <textarea id="imp-borrador" placeholder="Aquí aparecerá el borrador. Puedes editarlo antes de aprobarlo.">${esc(S.impTxt || '')}</textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="imp-guardar">Guardar como borrador</button><button class="btn sm" id="imp-aprobar">Aprobar</button><button class="btn sm" data-copiar="imp-borrador">Copiar</button></div></div></div>
   <div class="card"><h3>Respuestas guardadas</h3><div class="lista">${BORR.length ? BORR.slice().reverse().map((b, i) => `<div class="men"><div class="row between"><span class="chip ${b.estado === 'aprobada' ? 'P' : ''}">${b.estado === 'aprobada' ? 'Aprobada' : 'Borrador'}</span><span class="muted xs">${esc(b.canal)} · ${esc(b.fecha)}</span></div><p class="small muted">${esc(b.origen)}</p><p>${esc(b.texto)}</p></div>`).join('') : '<p class="muted small" style="padding:10px 0">Todavía no hay respuestas guardadas.</p>'}</div></div>`;
 };
 V.ajustes = () => {
-  const c = D.ult.cobertura, f = [['Medios españoles (Google News)', 'Activa', c.consultas + ' consultas · ' + N(c.noticias) + ' noticias de 7 días'], ['Las 17 cabeceras del piloto', 'Activa', N(D.ult.corpus.n) + ' titulares de 24 h'], ['Bluesky', 'Activa', N(c.bluesky) + ' publicaciones con sus cifras de difusión'], ['Wikipedia (interés ciudadano)', 'Activa', c.wikipedia + ' páginas · 92 días de histórico'], ['X · tendencias de España', 'Activa', 'Tendencias por horas; no se leen publicaciones'], ['Menéame', 'Activa', 'Votos y comentarios de portada'], ['Google · búsquedas en alza', 'Activa', 'Búsquedas del día en España'], ['YouTube · canales públicos', D.ult.youtube ? 'Activa' : 'Sin datos', (c.youtube || 0) + ' canales con vídeos, visualizaciones y «me gusta»'], ['Telegram · canales públicos', D.ult.telegram ? 'Activa' : 'Sin datos', (c.telegram || 0) + ' canales con mensajes y visualizaciones'], ['X · lectura de publicaciones', 'No disponible gratis', 'Su API cobra por cada lectura'], ['Facebook e Instagram de terceros', 'No disponible', 'Meta solo lo permite tras revisar la aplicación'], ['LinkedIn y TikTok', 'No disponible', 'No ofrecen acceso de escucha']];
+  const c = D.ult.cobertura, det = { wikipedia: c.wikipedia + ' páginas · 92 días de histórico', bluesky: N(c.bluesky) + ' publicaciones con sus cifras de difusión', x: 'Tendencias por horas; no se leen publicaciones', youtube: (c.youtube || 0) + ' canales con vídeos, visualizaciones y «me gusta»', telegram: (c.telegram || 0) + ' canales con mensajes y visualizaciones', meneame: 'Votos y comentarios de portada', google: 'Búsquedas del día en España' };
+  const hay = { youtube: !!D.ult.youtube, telegram: !!D.ult.telegram, x: !!D.ult.x, google: !!(D.ult.google || []).length, meneame: !!(D.ult.meneame || []).length };
+  const nd = [['X · lectura de publicaciones', 'Su API cobra por cada lectura'], ['Facebook e Instagram de terceros', 'Meta solo lo permite tras revisar la aplicación'], ['LinkedIn y TikTok', 'No ofrecen acceso de escucha']];
   return `<h2>Ajustes</h2>
   <div class="grid g2">
     <div class="card"><h3>Marca</h3><p class="muted small" style="margin:4px 0 10px">Nombre, color y logo del panel, los informes y las tarjetas.</p><div class="grid g2"><div class="field"><label for="m-nombre">Nombre</label><input id="m-nombre" value="${esc(CFG.marca.nombre)}"></div><div class="field"><label for="m-color">Color de marca</label><input id="m-color" type="color" value="${esc(CFG.marca.color || '#d4500f')}" style="height:38px;padding:2px"></div></div><div class="field" style="margin-top:10px"><label for="m-logo">Logo (imagen cuadrada, opcional)</label><input id="m-logo" type="file" accept="image/*"></div><div class="row" style="margin-top:10px"><button class="btn sm pri" id="m-guardar">Guardar marca</button><button class="btn sm" id="m-reset">Restablecer</button></div></div>
@@ -274,7 +307,13 @@ V.ajustes = () => {
       <div class="grid g2" style="margin-top:14px"><div class="field"><label for="t-nombre">Tema nuevo</label><input id="t-nombre" placeholder="Por ejemplo: Sanidad"></div><div class="field"><label for="t-pal">Palabras clave</label><input id="t-pal" placeholder="listas de espera, médicos, hospital"></div></div><div class="row" style="margin-top:10px"><button class="btn sm pri" id="t-add">Añadir tema</button></div>
       <div class="grid g2" style="margin-top:14px"><div class="field"><label for="c-pol">Cambiar el cargo de</label><select class="inp" id="c-pol">${D.cat.politicos.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select></div><div class="field"><label for="c-cargo">Cargo nuevo</label><input id="c-cargo" placeholder="Por ejemplo: Exministro de Transportes"></div></div><div class="row" style="margin-top:10px"><button class="btn sm pri" id="c-guardar">Guardar cargo</button></div>
       <div style="margin-top:12px" class="x">${CFG.extra.map((e, i) => `<span class="chip">${esc(e.nombre)} <button class="chip" data-del-extra="${i}" aria-label="Quitar">×</button></span>`).join('')}${CFG.temasExtra.map((e, i) => `<span class="chip">Tema: ${esc(e.nombre)} <button class="chip" data-del-tema="${i}" aria-label="Quitar">×</button></span>`).join('')}${Object.entries(CFG.cargos || {}).map(([k, v]) => `<span class="chip">${esc((P(k) || {}).nombre || k)}: ${esc(v)} <button class="chip" data-del-cargo="${k}" aria-label="Quitar">×</button></span>`).join('')}</div></div>
-    <div class="card"><h3>Fuentes y cobertura</h3><div class="scroll"><table><thead><tr><th>Fuente</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>${f.map(r => `<tr><td>${r[0]}</td><td><span class="chip ${r[1] === 'Activa' ? 'P' : ''}">${r[1]}</span></td><td class="small muted">${r[2]}</td></tr>`).join('')}</tbody></table></div><p class="muted small" style="margin-top:8px">Última recogida: ${fFH.format(new Date(D.ult.generado))} · ${c.errores} errores · ${N(c.clasificadas)} textos clasificados.</p></div>
+    <div class="card"><h3>Canales</h3><p class="muted small" style="margin:4px 0 10px">Un canal desactivado desaparece de todo el panel: vistas, alertas, tarjetas, preguntas a la IA e informe. ${FUERA ? 'En esta web el cambio solo se guarda en tu navegador; para que también lo deje fuera el informe, cámbialo en <a href="https://github.com/alvaroclavaud/prometeo/edit/main/seguimiento.yml" target="_blank" rel="noopener">seguimiento.yml</a> o en el panel de Claude.' : 'El informe publicado oculta al momento sus frases y el siguiente se redacta ya sin él.'} Sus datos se siguen recogiendo, así que al reactivarlo vuelve con todo su histórico.</p>
+      <div class="scroll"><table><thead><tr><th>Canal</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>
+      <tr><td>Medios españoles (Google News)</td><td><span class="chip P">Siempre activa</span></td><td class="small muted">${c.consultas} consultas · ${N(c.noticias)} noticias de 7 días · base de todas las cifras</td></tr>
+      <tr><td>Las 17 cabeceras del piloto</td><td><span class="chip P">Siempre activa</span></td><td class="small muted">${N(D.ult.corpus.n)} titulares de 24 h</td></tr>
+      ${CANALES.map(([k, n]) => `<tr><td><label class="sw"><input type="checkbox" data-canal="${k}" ${on(k) ? 'checked' : ''}><span></span>${esc(n)}</label></td><td><span class="chip ${on(k) ? 'P' : ''}">${on(k) ? (hay[k] === false ? 'Activa · sin datos' : 'Activa') : 'Desactivada'}</span></td><td class="small muted">${det[k]}</td></tr>`).join('')}
+      ${nd.map(r => `<tr><td>${r[0]}</td><td><span class="chip">No disponible</span></td><td class="small muted">${r[1]}</td></tr>`).join('')}
+      </tbody></table></div><p class="muted small" style="margin-top:8px">Última recogida: ${fFH.format(new Date(D.ult.generado))} · ${c.errores} errores · ${N(c.clasificadas)} textos clasificados.</p></div>
   </div>
   <div class="card"><h3>Catálogo (${D.cat.politicos.length} personas, ${D.cat.medios.length} cabeceras, ${D.cat.temas.length} temas)</h3><p class="small muted" style="margin:6px 0">Cabeceras: ${D.cat.medios.map(m => esc(m.nombre)).join(' · ')}</p><p class="small muted">Temas: ${D.cat.temas.map(t => esc(t.nombre) + ' (' + esc(t.foco.join(', ')) + ')').join(' · ')}</p></div>`;
 };
@@ -282,17 +321,19 @@ V.ajustes = () => {
 /* ---------- tarjetas (canvas) ---------- */
 function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 function dibujar(id) {
-  const cv = $('#cv-' + id); if (!cv) return; const c = cv.getContext('2d'), W = 1080, ac = css('--accent') || '#d4500f', ink = '#151a22', mu = '#5b6473';
+  const cv = $('#cv-' + id); if (!cv) return; const c = cv.getContext('2d'), W = 1080, ac = css('--accent') || '#d4500f', ink = '#151a22', mu = '#5b6473', T = TARJ.find(x => x.id === id) || {};
   c.fillStyle = '#f6f7f9'; c.fillRect(0, 0, W, W); c.fillStyle = ac; c.fillRect(0, 0, W, 18);
   c.fillStyle = ink; c.font = '800 64px Archivo, Arial'; c.textBaseline = 'top';
-  const tit = { ranking: '¿De quién hablan los medios?', tono: 'Cómo los tratan los titulares', zona: 'Zona caliente' }[id]; c.fillText(tit, 70, 80);
-  c.fillStyle = mu; c.font = '500 30px IBM Plex Sans, Arial'; c.fillText('Últimas 24 horas · ' + fD.format(new Date(D.ult.generado)), 70, 162);
+  if (T.pid) persona(c, T.pid, ac, ink, mu);
+  else if (T.partido) partido(c, T.partido, ac, ink, mu);
+  else { const tit = { ranking: '¿De quién hablan los medios?', tono: 'Cómo los tratan los titulares', zona: 'Zona caliente' }[id]; c.fillText(tit, 70, 80);
+    c.fillStyle = mu; c.font = '500 30px IBM Plex Sans, Arial'; c.fillText('Últimas 24 horas · ' + fD.format(new Date(D.ult.generado)), 70, 162); }
   if (id === 'ranking') { const r = D.cat.politicos.map(p => [p, D.ult.pol[p.id]]).sort((a, b) => b[1].vol - a[1].vol).slice(0, 8), mx = r[0][1].vol;
     r.forEach(([p, s], i) => { const y = 250 + i * 88; c.fillStyle = ink; c.font = '600 34px IBM Plex Sans, Arial'; c.fillText(p.nombre, 70, y); c.fillStyle = '#e3e6ec'; c.fillRect(70, y + 46, 800, 20); c.fillStyle = i < 3 ? ac : ink; c.fillRect(70, y + 46, Math.max(8, 800 * s.vol / mx), 20); c.fillStyle = ink; c.font = '700 34px Archivo, Arial'; c.textAlign = 'right'; c.fillText(N(s.vol), 1010, y + 30); c.textAlign = 'left'; });
     c.fillStyle = mu; c.font = '400 26px IBM Plex Sans, Arial'; c.fillText('Noticias de medios españoles que mencionan a cada político.', 70, 968); }
-  if (id === 'tono') { nivel1().slice(0, 4).forEach((pid, i) => { const p = P(pid), s = D.ult.pol[pid], y = 280 + i * 200, n = s.n || 1; c.fillStyle = ink; c.font = '700 44px Archivo, Arial'; c.fillText(p.nombre, 70, y);
-      let x = 70; [[s.sent[0], '#1b7f4d'], [s.sent[2], '#a7afbb'], [s.sent[1], '#c23a2b']].forEach(([v, col]) => { const w = 940 * v / n; c.fillStyle = col; c.fillRect(x, y + 66, w, 46); x += w; });
-      c.fillStyle = mu; c.font = '500 28px IBM Plex Sans, Arial'; c.fillText(pct(s.sent[0], n) + ' % positivos · ' + pct(s.sent[2], n) + ' % neutros · ' + pct(s.sent[1], n) + ' % negativos · ' + s.n + ' titulares', 70, y + 126); });
+  if (id === 'tono') { const ids = nivel1().slice(0, 5), k5 = ids.length > 4; ids.forEach((pid, i) => { const p = P(pid), s = D.ult.pol[pid], y = k5 ? 245 + i * 142 : 280 + i * 200, n = s.n || 1; c.fillStyle = ink; c.font = k5 ? '700 38px Archivo, Arial' : '700 44px Archivo, Arial'; c.fillText(p.nombre, 70, y);
+      let x = 70; [[s.sent[0], '#1b7f4d'], [s.sent[2], '#a7afbb'], [s.sent[1], '#c23a2b']].forEach(([v, col]) => { const w = 940 * v / n; c.fillStyle = col; c.fillRect(x, y + (k5 ? 52 : 66), w, k5 ? 36 : 46); x += w; });
+      c.fillStyle = mu; c.font = k5 ? '500 24px IBM Plex Sans, Arial' : '500 28px IBM Plex Sans, Arial'; c.fillText(pct(s.sent[0], n) + ' % positivos · ' + pct(s.sent[2], n) + ' % neutros · ' + pct(s.sent[1], n) + ' % negativos · ' + s.n + ' titulares', 70, y + (k5 ? 98 : 126)); });
     c.fillStyle = mu; c.font = '400 26px IBM Plex Sans, Arial'; c.fillText('Titulares de 24 horas clasificados con IA. No es una encuesta.', 70, 968); }
   if (id === 'zona') { const s = D.ult.tem.inmigracion, k = 1080 / D.mapa.w * 0.78; c.save(); c.translate(120, 225); c.scale(k, k);
     const vals = [0.75, 1.25, 1.75, 2.5], op = [0.1, 0.28, 0.5, 0.74, 1];
@@ -301,6 +342,45 @@ function dibujar(id) {
     c.restore(); const z = Object.entries(s.prov).sort((a, b) => b[1].idx - a[1].idx)[0]; c.fillStyle = ink; c.font = '700 40px Archivo, Arial'; c.fillText('Inmigración: ' + D.prn[z[0]] + ', ×' + N1(z[1].idx) + ' lo esperable', 70, 900);
     c.fillStyle = mu; c.font = '400 26px IBM Plex Sans, Arial'; c.fillText('Noticias por provincia en ' + s.ventana + ', ajustadas por población.', 70, 968); }
   c.fillStyle = ac; c.fillRect(70, 1018, 14, 14); c.fillStyle = ink; c.font = '700 28px Archivo, Arial'; c.fillText(CFG.marca.nombre, 96, 1010);
+}
+
+function ajustar(c, txt, maxW, px, peso, fam) { let t = px; do { c.font = peso + ' ' + t + 'px ' + fam; t -= 2; } while (c.measureText(txt).width > maxW && t > 14); }
+function persona(c, pid, ac, ink, mu) {           // tarjeta exclusiva de una persona
+  const p = P(pid), s = D.ult.pol[pid]; c.textBaseline = 'top';
+  if (!p || !s) { c.fillStyle = ink; c.font = '700 48px Archivo, Arial'; c.fillText('No está en el catálogo', 70, 80); return; }
+  const col = colorP(p); ajustar(c, p.nombre, 860, 72, '800', 'Archivo, Arial'); c.fillStyle = ink; c.fillText(p.nombre, 70, 76);
+  const wn = c.measureText(p.nombre).width; c.fillStyle = col; c.beginPath(); c.arc(70 + wn + 34, 112, 16, 0, 6.3); c.fill();
+  const sub = p.cargo && p.cargo.includes(p.partido) ? p.cargo : [p.cargo, p.partido].filter(Boolean).join(' · '); c.fillStyle = mu; ajustar(c, sub, 940, 30, '500', 'IBM Plex Sans, Arial'); c.fillText(sub, 70, 166);
+  c.font = '500 26px IBM Plex Sans, Arial'; c.fillText('Últimas 24 horas · ' + fD.format(new Date(D.ult.generado)), 70, 208);
+  c.fillStyle = ac; c.font = '800 176px Archivo, Arial'; const num = N(s.vol); c.fillText(num, 64, 262); const wv = c.measureText(num).width;
+  const x2 = 70 + wv + 36; c.fillStyle = ink; c.font = '600 36px IBM Plex Sans, Arial'; c.fillText('noticias en medios', x2, 296); c.fillText('españoles', x2, 340);
+  c.fillStyle = mu; c.font = '500 28px IBM Plex Sans, Arial'; c.fillText(N1(s.cuota) + ' % de la conversación', x2, 392);
+  if (s.media7 && !s.tope) { const v = s.vol / s.media7; c.fillStyle = v >= 1.5 ? ac : mu; c.font = '600 26px IBM Plex Sans, Arial'; c.fillText('×' + N1(v) + ' sobre su media diaria (' + N1(s.media7) + ')', 70, 470); }
+  const b = D.ult.bsky && D.ult.bsky[pid];
+  const kpi = [[N(s.tit), 'titulares con su nombre'], [s.medios17 + ' de 17', 'cabeceras de referencia'],
+    on('wikipedia') ? [N(s.wiki), 'visitas en Wikipedia ayer'] : b && on('bluesky') ? [N(b.n) + (b.tope ? '+' : ''), 'publicaciones en Bluesky'] : [N1(s.media7 || 0), 'noticias al día (media 7 días)']];
+  kpi.forEach(([v, l], i) => { const x = 70 + i * 320; c.fillStyle = '#e3e6ec'; c.fillRect(x, 520, 296, 118); c.fillStyle = ink; c.font = '700 46px Archivo, Arial'; c.fillText(v, x + 20, 538); c.fillStyle = mu; c.font = '500 22px IBM Plex Sans, Arial'; c.fillText(l, x + 20, 596); });
+  c.fillStyle = ink; c.font = '600 28px IBM Plex Sans, Arial'; c.fillText('Tono de sus titulares' + (s.n ? ' (n = ' + s.n + ')' : ''), 70, 672);
+  if (s.n) { let x = 70; [[s.sent[0], '#1b7f4d'], [s.sent[2], '#a7afbb'], [s.sent[1], '#c23a2b']].forEach(([v, cc]) => { const w = 940 * v / s.n; c.fillStyle = cc; c.fillRect(x, 714, w, 38); x += w; });
+    c.fillStyle = mu; c.font = '500 24px IBM Plex Sans, Arial'; c.fillText(pct(s.sent[0], s.n) + ' % positivos · ' + pct(s.sent[2], s.n) + ' % neutros · ' + pct(s.sent[1], s.n) + ' % negativos', 70, 762); }
+  else { c.fillStyle = mu; c.font = '500 24px IBM Plex Sans, Arial'; c.fillText('Sin titulares clasificados en esta recogida.', 70, 718); }
+  const sv = (D.serie.vol[pid] || []).slice(-8), sd = D.serie.dias.slice(-8), mx = Math.max(1, ...sv), bw = 940 / Math.max(1, sv.length);
+  c.fillStyle = ink; c.font = '600 24px IBM Plex Sans, Arial'; c.fillText('Noticias por día', 70, 812);
+  sv.forEach((v, i) => { const h = Math.max(3, 92 * v / mx), x = 70 + i * bw; c.fillStyle = i === sv.length - 1 ? ac : col; c.globalAlpha = i === sv.length - 1 ? 1 : 0.45; c.fillRect(x + 6, 940 - h, bw - 12, h); c.globalAlpha = 1;
+    c.fillStyle = mu; c.font = '500 18px IBM Plex Sans, Arial'; c.textAlign = 'center'; c.fillText(sd[i] === D.ult.fecha ? 'hoy (en curso)' : diaCorto(sd[i]), x + bw / 2, 948); c.textAlign = 'left'; });
+  c.fillStyle = mu; c.font = '400 22px IBM Plex Sans, Arial'; c.fillText('Medios españoles (Google News). Tono: titulares clasificados con IA; no es una encuesta.', 70, 980);
+}
+function partido(c, par, ac, ink, mu) {            // ranking de presencia dentro de un partido
+  const r = delPartido(par), col = D.cat.partidos[par] || ac, top = r.slice(0, 8), n = top.length, mx = (top[0] || [0, { vol: 1 }])[1].vol || 1, tot = r.reduce((a, x) => a + x[1].vol, 0) || 1;
+  c.textBaseline = 'top'; c.fillStyle = ink; c.font = '800 64px Archivo, Arial'; const t1 = 'Ranking de presencia: '; c.fillText(t1, 70, 80); c.fillStyle = col; c.fillText(par, 70 + c.measureText(t1).width, 80);
+  c.fillStyle = mu; c.font = '500 30px IBM Plex Sans, Arial'; c.fillText('Últimas 24 horas · ' + fD.format(new Date(D.ult.generado)), 70, 162);
+  if (!n) { c.fillStyle = ink; c.font = '600 34px IBM Plex Sans, Arial'; c.fillText('No hay nadie ' + dePartido(par) + ' en el catálogo.', 70, 300); return; }
+  const paso = n > 6 ? 88 : Math.min(130, 700 / n);
+  top.forEach(([p, s], i) => { const y = 250 + i * paso; c.fillStyle = ink; c.font = '600 34px IBM Plex Sans, Arial'; c.fillText((i + 1) + '. ' + p.nombre, 70, y);
+    if (paso >= 120) { c.fillStyle = mu; c.font = '500 22px IBM Plex Sans, Arial'; c.fillText(p.cargo, 70, y + 42); }
+    const yb = y + (paso >= 120 ? 76 : 46); c.fillStyle = '#e3e6ec'; c.fillRect(70, yb, 760, 20); c.fillStyle = col; c.globalAlpha = i < 3 ? 1 : 0.5; c.fillRect(70, yb, Math.max(8, 760 * s.vol / mx), 20); c.globalAlpha = 1;
+    c.textAlign = 'right'; c.fillStyle = ink; c.font = '700 34px Archivo, Arial'; c.fillText(N(s.vol), 1010, y + 6); c.fillStyle = mu; c.font = '500 22px IBM Plex Sans, Arial'; c.fillText(pct(s.vol, tot) + ' %', 1010, yb - 4); c.textAlign = 'left'; });
+  c.fillStyle = mu; c.font = '400 24px IBM Plex Sans, Arial'; c.fillText('Noticias de medios españoles. % sobre el total ' + dePartido(par) + ' (' + r.length + (r.length === 1 ? ' persona seguida).' : ' personas seguidas).'), 70, 968);
 }
 
 /* ---------- IA en el panel ---------- */
@@ -316,9 +396,9 @@ async function iaClasificar(lista, foco) {
   } catch (e) { toast(e && e.code === 'rate_limited' ? 'Límite de uso alcanzado. Prueba más tarde.' : 'No se pudo clasificar ahora.'); }
 }
 function contexto() {
-  const top = D.cat.politicos.map(p => [p, ST.pol[p.id]]).sort((a, b) => b[1].vol - a[1].vol).slice(0, 20).map(([p, s]) => `${p.nombre} (${p.partido}): ${s.vol} noticias, ${s.tit} titulares, tono +${s.sent[0]}/=${s.sent[2]}/-${s.sent[1]} (n=${s.n}), postura favor ${s.post[0]} contra ${s.post[1]}, Wikipedia ${s.wiki} (media ${s.wiki7})`).join('\n');
+  const top = D.cat.politicos.map(p => [p, ST.pol[p.id]]).sort((a, b) => b[1].vol - a[1].vol).slice(0, 20).map(([p, s]) => `${p.nombre} (${p.partido}): ${s.vol} noticias, ${s.tit} titulares, tono +${s.sent[0]}/=${s.sent[2]}/-${s.sent[1]} (n=${s.n}), postura favor ${s.post[0]} contra ${s.post[1]}${on('wikipedia') ? `, Wikipedia ${s.wiki} (media ${s.wiki7})` : ''}`).join('\n');
   const tem = D.cat.temas.map(t => { const s = D.ult.tem[t.id], z = Object.entries(s.prov || {}).sort((a, b) => b[1].idx - a[1].idx).slice(0, 3).map(e => D.prn[e[0]] + ' ×' + e[1].idx).join(', '); return `${t.nombre}: ${s.agendaPct}% de titulares de las 17 cabeceras; zonas calientes: ${z || 'n/d'}`; }).join('\n');
-  return `Periodo: ${S.rango}. Fecha de los datos: ${D.ult.generado}.\nPOLÍTICOS\n${top}\nTEMAS\n${tem}\nHISTORIAS DEL DÍA\n${D.ult.historias.map(h => h.medios + ' medios: ' + h.t).join('\n')}\nALERTAS\n${D.ult.alertas.map(a => a.titulo + '. ' + a.detalle).join('\n')}\nTENDENCIAS X\n${D.ult.x ? D.ult.x.ahora.slice(0, 25).map(a => a.t).join(', ') : ''}`;
+  return `Periodo: ${S.rango}. Fecha de los datos: ${D.ult.generado}.\nPOLÍTICOS\n${top}\nTEMAS\n${tem}\nHISTORIAS DEL DÍA\n${D.ult.historias.map(h => h.medios + ' medios: ' + h.t).join('\n')}\nALERTAS\n${alertasOn().map(a => a.titulo + '. ' + a.detalle).join('\n')}${on('x') && D.ult.x ? '\nTENDENCIAS X\n' + D.ult.x.ahora.slice(0, 25).map(a => a.t).join(', ') : ''}`;
 }
 
 /* ---------- base de datos del panel ---------- */
@@ -348,6 +428,7 @@ function pintar() {
   $$('#rango button').forEach(b => b.classList.toggle('on', b.dataset.r === S.rango)); $('#pers').classList.toggle('hide', S.rango !== 'pers');
   const pri = D.est.primer || D.serie.dias[0], disp = fechas(pri, D.est.ultima).length, pide = { '7d': 7, '30d': 30, '1a': 365 }[S.rango];
   $('#rango-nota').textContent = pide && pide > disp ? 'El archivo empieza el ' + diaCorto(pri) + ': hay ' + disp + ' días.' : (ST && ST.dias.length > MAXD ? 'Titulares: últimos ' + MAXD + ' días del periodo.' : '');
+  const nr = $('#nav a[data-v="redes"]'); if (nr) nr.classList.toggle('hide', !REDES.some(on));
   const na = alertasVivas().length; $('#n-alertas').textContent = na; $('#n-alertas').classList.toggle('hide', !na);
   $('#vista').innerHTML = avisoGeneral() + V[v]();
   if (v === 'tarjetas') (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => TARJ.forEach(t => dibujar(t.id)));
@@ -360,7 +441,7 @@ function avisoGeneral() {
   return l.length ? `<div class="aviso" style="margin-bottom:12px;border-left-color:var(--neg)">${l.join('<br>')}</div>` : '';
 }
 function ir(v) { if (location.hash !== '#' + v) location.hash = v; else { S.vista = v; pintar(); } }
-function abrirAlertas() { $('#drawer').innerHTML = `<div class="row between"><h3>Alertas</h3><div class="row"><button class="btn sm" id="leer-todas">Marcar todas como revisadas</button><button class="btn sm" id="cerrar">Cerrar</button></div></div><p class="muted small" style="margin:6px 0 10px">Picos de presencia, tono negativo, portadas, tendencias, zonas calientes e interés ciudadano. También llegan por correo con el informe diario.</p><div class="lista">${D.ult.alertas.map(filaAlerta).join('')}</div>`; $('#drawer').classList.add('on'); $('#velo').classList.add('on'); }
+function abrirAlertas() { $('#drawer').innerHTML = `<div class="row between"><h3>Alertas</h3><div class="row"><button class="btn sm" id="leer-todas">Marcar todas como revisadas</button><button class="btn sm" id="cerrar">Cerrar</button></div></div><p class="muted small" style="margin:6px 0 10px">Picos de presencia, tono negativo, portadas, tendencias, zonas calientes e interés ciudadano. También llegan por correo con el informe diario.</p><div class="lista">${alertasOn().map(filaAlerta).join('') || '<p class="muted small" style="padding:10px 0">No hay alertas.</p>'}</div>`; $('#drawer').classList.add('on'); $('#velo').classList.add('on'); }
 function cerrarDrawer() { $('#drawer').classList.remove('on'); $('#velo').classList.remove('on'); }
 function popClas(mid, k) {
   const m = mPorId(mid); if (!m) return; const c = etq(m, k) || 'UNXO';
@@ -374,7 +455,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#rango') && d.r) { S.rango = d.r; if (d.r === 'pers' && !S.desde) { S.desde = D.est.primer || D.serie.dias[0]; S.hasta = D.est.ultima; $('#f-desde').value = S.desde; $('#f-hasta').value = S.hasta; } return refrescar(); }
   if (t.id === 'btn-alertas' || t.id === 'ver-alertas' || t.id === 'ver-alertas2') return abrirAlertas();
   if (t.id === 'cerrar') return cerrarDrawer();
-  if (t.id === 'leer-todas') { D.ult.alertas.forEach(a => LEIDAS[a.id] = 1); await guardar('estado/alertas', { leidas: LEIDAS }); cerrarDrawer(); return pintar(); }
+  if (t.id === 'leer-todas') { alertasOn().forEach(a => LEIDAS[a.id] = 1); await guardar('estado/alertas', { leidas: LEIDAS }); cerrarDrawer(); return pintar(); }
   if (d.clas) { e.preventDefault(); return popClas(d.clas, d.k); }
   if (t.closest('[data-g]') && d.v) { $$('.chip', t.closest('[data-g]')).forEach(x => x.classList.remove('sel')); return t.classList.add('sel'); }
   if (t.id === 'clas-ok') { const c = [0, 1, 2, 3].map(i => ($(`[data-g="${i}"] .sel`, $('#drawer')) || {}).dataset.v).join(''); (CORR[d.mid] = CORR[d.mid] || {})[d.k] = c; await guardar('clasif/panel', { mapa: CORR }); cerrarDrawer(); calcular(); pintar(); return toast('Clasificación guardada.'); }
@@ -423,6 +504,8 @@ document.addEventListener('change', async e => { const t = e.target;
   if (t.id === 'f-17') { S.f.solo17 = t.checked; S.f.pag = 1; pintar(); } if (t.id === 'f-pend') { S.f.pend = t.checked; S.f.pag = 1; pintar(); }
   if (t.id === 'f-desde' || t.id === 'f-hasta') { S.desde = $('#f-desde').value; S.hasta = $('#f-hasta').value; refrescar(); }
   if (t.id === 'imp-sel') { S.imp = t.value; S.impTxt = ''; pintar(); }
+  if (t.dataset && t.dataset.canal) { const k = t.dataset.canal; CFG.canales = Object.fromEntries(CANALES.map(([c]) => [c, on(c)])); CFG.canales[k] = t.checked; await guardarCfg(); calcular(); pintar();
+    return toast(CANALES.find(c => c[0] === k)[1] + (t.checked ? ' activado' : ' desactivado') + ' en todo el panel.' + (FUERA || t.checked ? '' : ' El próximo informe ya no lo incluirá.')); }
   if (t.id === 'inf-fecha') { D.infFecha = t.value; try { D.inf = (await j('informe-' + t.value + '.json')).informe; } catch (x) { D.inf = null; } pintar(); }
   if (t.id === 'm-logo' && t.files[0]) { const img = new Image(); img.onload = async () => { const c = document.createElement('canvas'); c.width = c.height = 96; const k = Math.min(img.width, img.height); c.getContext('2d').drawImage(img, (img.width - k) / 2, (img.height - k) / 2, k, k, 0, 0, 96, 96); CFG.marca.logo = c.toDataURL('image/png'); await guardarCfg(); aplicarMarca(); toast('Logo guardado.'); }; img.src = URL.createObjectURL(t.files[0]); }
 });
@@ -442,7 +525,7 @@ function script(src) { return new Promise((ok, ko) => { const s = document.creat
 async function pdfInforme() {
   toast('Preparando el PDF…');
   try { if (!window.pdfMake) { await script('https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/pdfmake.min.js'); await script('https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js'); }
-    const i = D.inf || D.ult.informe, f = D.infFecha || D.ult.fecha, ac = css('--accent') || '#d4500f', H = t => ({ text: t, style: 'h' });
+    const i = infLimpio(D.inf || D.ult.informe), f = D.infFecha || D.ult.fecha, ac = css('--accent') || '#d4500f', H = t => ({ text: t, style: 'h' });
     const top = D.cat.politicos.map(p => [p, D.ult.pol[p.id]]).sort((a, b) => b[1].vol - a[1].vol).slice(0, 12);
     const def = { pageMargins: [48, 56, 48, 56], defaultStyle: { fontSize: 10.5, lineHeight: 1.3 }, styles: { h: { fontSize: 13, bold: true, margin: [0, 14, 0, 5] }, m: { color: '#666', fontSize: 9 } },
       footer: (p, n) => ({ text: CFG.marca.nombre + ' · Informe diario · ' + p + ' de ' + n, alignment: 'center', color: '#888', fontSize: 8, margin: [0, 20, 0, 0] }),
@@ -451,7 +534,7 @@ async function pdfInforme() {
         ...(f === D.ult.fecha ? [H('Presencia en medios · últimas 24 horas'), { table: { headerRows: 1, widths: ['*', 50, 50, 60, 70], body: [['Político', 'Noticias', 'Titulares', '17 cabeceras', 'Negativos'].map(t => ({ text: t, bold: true, fontSize: 9 })), ...top.map(([p, s]) => [p.nombre + ' (' + p.partido + ')', N(s.vol), N(s.tit), N(s.cat), s.n ? pct(s.sent[1], s.n) + ' % (n=' + s.n + ')' : '–'])] }, layout: 'lightHorizontalLines', fontSize: 9.5 }] : []),
         H('Seguimiento en profundidad'), ...i.lideres.map(l => ({ text: [{ text: ((P(l.id) || {}).nombre || l.id) + '. ', bold: true }, l.texto], margin: [0, 0, 0, 5] })),
         H('Temas'), ...i.temas.map(l => ({ text: [{ text: ((D.tid[l.id] || {}).nombre || l.id) + '. ', bold: true }, l.texto], margin: [0, 0, 0, 5] })),
-        H('Redes'), { text: i.redes }, H('Qué vigilar'), { ul: i.vigilar }, H('Cómo se ha medido'), { text: i.metodo, style: 'm' }] };
+        ...(i.redes ? [H('Redes'), { text: i.redes }] : []), H('Qué vigilar'), { ul: i.vigilar }, H('Cómo se ha medido'), { text: i.metodo, style: 'm' }] };
     pdfMake.createPdf(def).getBlob(b => bajar('informe-' + f + '.pdf', b));
   } catch (e) { toast('No se pudo crear el PDF. Usa «Copiar texto».'); }
 }
