@@ -22,6 +22,8 @@ PROV = [  # código INE, nombre, población aprox. (miles, INE 2024 redondeado)
  ('50','Zaragoza',990),('51','Ceuta',83),('52','Melilla',86),
 ]
 AMBITOS = ('Gobierno', 'Oposición', 'Autonómico', 'Local', 'Otros')
+CANALES = ('wikipedia', 'bluesky', 'x', 'youtube', 'telegram', 'meneame', 'google')   # se pueden ocultar; Google News (medios) es la base
+SI = ('true', 'sí', 'si', 'yes', 'on', '1', 'activo', 'activa'); NO = ('false', 'no', 'off', '0', 'inactivo', 'inactiva')
 PROV_CONSULTA = {'07': 'Baleares', '38': 'Tenerife'}   # nombre que se usa en la búsqueda, si difiere
 
 def slug(t):
@@ -92,6 +94,17 @@ def validar(d):
             if i and not re.fullmatch(r'UC[0-9A-Za-z_-]{22}', i): raise Malo('el id de YouTube «%s» no es válido (empieza por UC y tiene 24 caracteres)' % i)
             yt.append({'nombre': str(c.get('nombre') or h or i), 'id': i, 'handle': h, 'clave': i or h, 'tipo': str(c.get('tipo') or 'otro'), 'partido': str(c.get('partido') or '')})
     d['youtube'] = yt
+    ca = d.get('canales') or {}
+    if not isinstance(ca, dict): raise Malo('«canales» debe ser una lista de canal: true o false')
+    can = {}
+    for k in CANALES:
+        v = ca.get(k, True)
+        if not isinstance(v, bool):
+            t = str(v).strip().lower()
+            if t not in SI + NO: raise Malo('el canal «%s» debe ser true o false' % k)
+            v = t in SI
+        can[k] = v
+    d['canales'] = can
     tg = []
     for c in d.get('telegram') or []:
         if isinstance(c, dict) and c.get('canal'):
@@ -124,6 +137,10 @@ def aplicar_ajustes(d):
             tids.add(slug(n))
     n1 = [x for x in (a.get('nivel1') or []) if x in ids]
     if n1: d['nivel1'] = n1[:5]
+    ca = a.get('canales')
+    if isinstance(ca, dict):
+        for k in CANALES:
+            if isinstance(ca.get(k), bool): d['canales'][k] = ca[k]
     return d
 
 _CACHE = {}
@@ -168,9 +185,9 @@ def catalogo(cfg=None):
             'temas': [{'id': t['id'], 'nombre': t['nombre'], 'foco': t['foco'], 'patron': t['patron'], 'ventana': vent[t['mapa']], 'consulta': t['consulta']} for t in d['temas']],
             'provincias': [{'id': c, 'nombre': n, 'pob': p} for c, n, p in PROV],
             'nivel1': d['nivel1'], 'elecciones': d['elecciones'],
-            'youtube': d.get('youtube') or [], 'telegram': d.get('telegram') or [], 'avisos': AVISO[:]}
+            'youtube': d.get('youtube') or [], 'telegram': d.get('telegram') or [], 'canales': d['canales'], 'avisos': AVISO[:]}
 
 if __name__ == '__main__':
     c = config(); k = catalogo()
     print('personas', len(k['politicos']), '· nivel1', k['nivel1'], '· medios', len(k['medios']), '· temas', [t['id'] for t in k['temas']],
-          '· youtube', len(c['yt']), '· telegram', len(c['tg']), '· avisos', AVISO)
+          '· youtube', len(c['yt']), '· telegram', len(c['tg']), '· canales', k['canales'], '· avisos', AVISO)

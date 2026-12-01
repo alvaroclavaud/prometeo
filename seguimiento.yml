@@ -15,7 +15,20 @@ elecciones:
   inicio_campana: '2026-11-13'
 
 # Seguimiento en profundidad (hasta 5): se consulta además cada cabecera, Bluesky, YouTube y Telegram.
-nivel1: [sanchez, feijoo, abascal, colau]
+nivel1: [sanchez, feijoo, abascal, colau, semper]
+
+# Canales que se muestran. true = activo en todo el panel, las alertas, las tarjetas y el informe;
+# false = se oculta en toda la aplicación. Los datos se siguen recogiendo en segundo plano (es gratis),
+# así que al volver a activar un canal aparece con todo su histórico. Medios (Google News) es la base
+# de todas las cifras y no se desactiva. También se cambian desde Ajustes en el panel de Claude.
+canales:
+  wikipedia: true     # visitas diarias a Wikipedia (interés ciudadano)
+  bluesky: true
+  x: true             # tendencias de X en España
+  youtube: true
+  telegram: true
+  meneame: true
+  google: true        # búsquedas en alza en Google
 
 # Color de cada partido en el panel (formato #rrggbb).
 partidos:

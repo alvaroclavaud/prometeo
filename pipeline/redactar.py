@@ -22,10 +22,11 @@ social a partir EXCLUSIVAMENTE de los datos JSON que siguen. Reglas obligatorias
    titulares, no la opinión pública.
 4. No añadas hechos, declaraciones, cargos ni contexto que no estén en los datos. Si un dato falta, no lo menciones.
 5. Bluesky es una red pequeña y escorada a la izquierda en España; YouTube y Telegram son canales propios de
-   partidos y medios: descríbelos como difusión, no como opinión.
+   partidos y medios: descríbelos como difusión, no como opinión. Habla solo de los canales que aparecen en
+   «canales_activos»; no menciones ningún otro (ni Wikipedia ni redes que no estén en esa lista).
 6. Español de España, frases cortas. titular: máximo 140 caracteres; resume el dato más relevante del día (quién o qué destaca y con qué cifra), nunca un título genérico. claves: entre 4 y 6, cada una con un título
    breve (t) y 1-3 frases (d). lideres: un párrafo de 2-4 frases por cada persona de nivel1, con su id.
-   temas: 1-2 frases por cada tema, con su id. redes: 2-3 frases. vigilar: 3-5 puntos a partir de las alertas.
+   temas: 1-2 frases por cada tema, con su id. redes: 2-3 frases sobre los canales de redes con datos (cadena vacía si no hay ninguno). vigilar: 3-5 puntos a partir de las alertas.
 DATOS:
 '''
 ESQUEMA = {'type': 'OBJECT', 'properties': {
@@ -38,22 +39,24 @@ ESQUEMA = {'type': 'OBJECT', 'properties': {
 
 def datos(u, cat):
     P = {p['id']: p for p in cat['politicos']}; T = {t['id']: t for t in cat['temas']}; PR = {p['id']: p['nombre'] for p in cat['provincias']}
+    CAN = cat.get('canales') or {}; on = lambda k: CAN.get(k, True) is not False     # canales desactivados en Ajustes: Gemini no los ve
     n1 = [i for i in cat['nivel1'] if i in u['pol']]
     loc = datetime.fromisoformat(u['generado'].replace('Z', '+00:00')).astimezone(ZoneInfo('Europe/Madrid'))
     def per(i):
         s = u['pol'][i]; n = s['n'] or 0
         d = {'id': i, 'nombre': P[i]['nombre'], 'partido': P[i]['partido'], 'cargo': P[i]['cargo'], 'noticias24h': s['vol'], 'cuota_pct': s['cuota'],
              'titulares_con_su_nombre': s['tit'], 'titulares_en_17_cabeceras': s['cat'], 'cabeceras_con_titular': s['medios17'],
-             'media_diaria_7dias': s['media7'], 'visitas_wikipedia_ayer': s['wiki'], 'visitas_wikipedia_media7': s['wiki7']}
+             'media_diaria_7dias': s['media7']}
+        if on('wikipedia'): d.update({'visitas_wikipedia_ayer': s['wiki'], 'visitas_wikipedia_media7': s['wiki7']})
         if n: d['tono'] = {'n': n, 'positivos': s['sent'][0], 'negativos': s['sent'][1], 'neutros': s['sent'][2],
                            'pct_negativos': round(100 * s['sent'][1] / n), 'pct_positivos': round(100 * s['sent'][0] / n)}
         h = next((x for x in u['historias'] if i in x['p']), None)
         if h: d['historia_mas_repetida'] = {'titular': h['t'], 'medios': h['medios']}
         b = (u.get('bsky') or {}).get(i)
-        if b: d['bluesky_24h'] = {'publicaciones': b['n'], 'me_gusta': b['likes'], 'republicaciones': b['rep']}
+        if b and on('bluesky'): d['bluesky_24h'] = {'publicaciones': b['n'], 'me_gusta': b['likes'], 'republicaciones': b['rep']}
         for red in ('youtube', 'telegram'):
             r = ((u.get(red) or {}).get('n1') or {}).get(i)
-            if r and r['n']: d[red + '_7dias'] = {'piezas_que_le_mencionan': r['n'], 'visualizaciones': r['vistas']}
+            if r and r['n'] and on(red): d[red + '_7dias'] = {'piezas_que_le_mencionan': r['n'], 'visualizaciones': r['vistas']}
         return d
     temas = []
     for tid, s in u['tem'].items():
@@ -71,12 +74,13 @@ def datos(u, cat):
            'alertas': [{'titulo': a['titulo'], 'detalle': a['detalle']} for a in u['alertas'][:8]]}
     try: out['dias_hasta_elecciones'] = (datetime.fromisoformat(cat['elecciones']['fecha']).date() - loc.date()).days
     except Exception: pass
+    out['canales_activos'] = ['Medios (Google News)'] + [n for k, n in (('wikipedia', 'Wikipedia'), ('bluesky', 'Bluesky'), ('x', 'X (tendencias)'), ('youtube', 'YouTube'), ('telegram', 'Telegram'), ('meneame', 'Menéame')) if on(k)]
     x = u.get('x')
-    if x: out['tendencias_x_relacionadas'] = [{'tendencia': a['t'], 'puesto': a['puesto']} for a in x['ahora'] if a['p'] or a['k']][:8]
-    if u.get('meneame'): m = u['meneame'][0]; out['meneame_lo_mas_votado'] = {'titular': m['t'], 'votos': m['votos'], 'comentarios': m['com']}
+    if x and on('x'): out['tendencias_x_relacionadas'] = [{'tendencia': a['t'], 'puesto': a['puesto']} for a in x['ahora'] if a['p'] or a['k']][:8]
+    if u.get('meneame') and on('meneame'): m = u['meneame'][0]; out['meneame_lo_mas_votado'] = {'titular': m['t'], 'votos': m['votos'], 'comentarios': m['com']}
     for red in ('youtube', 'telegram'):
         r = u.get(red)
-        if r and r.get('top'): out[red + '_mas_visto_7dias'] = [{'canal': v['canal'], 'titulo': v['t'][:160], 'visualizaciones': v['vistas']} for v in r['top'][:5] if v.get('vistas')]
+        if r and r.get('top') and on(red): out[red + '_mas_visto_7dias'] = [{'canal': v['canal'], 'titulo': v['t'][:160], 'visualizaciones': v['vistas']} for v in r['top'][:5] if v.get('vistas')]
     return out, n1
 
 def numeros_permitidos(obj):

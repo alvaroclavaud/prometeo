@@ -11,6 +11,8 @@ W = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(W, '..', 'data')
 raw = json.load(open(os.path.join(W, 'raw.json')))
 CAT = C.catalogo(raw['cfg'])
+CAN = CAT.get('canales') or {}           # canales desactivados en Ajustes: no entran en alertas ni en el informe
+def on(k): return CAN.get(k, True) is not False
 ITEMS = raw['items']                       # [titulo, fuente, dominio, minuto_epoch, enlace]
 GEN = datetime.fromisoformat(raw['gen'].replace('Z', '+00:00'))
 GEN_MIN = int(GEN.timestamp() // 60)
@@ -139,7 +141,7 @@ def informe_auto(u):
     if neg: claves.append({'t': 'Titulares más adversos', 'd': ' '.join('%s: %s' % (al['titulo'].replace('Titulares mayoritariamente negativos: ', ''), al['detalle']) for al in neg)})
     if zonas: claves.append({'t': 'Zonas calientes', 'd': ' '.join('%s en %s: %s%d noticias en %s, %s veces lo esperable por población.' % (z[1]['nombre'], PRN[z[2]], 'al menos ' if z[3]['tope'] else '', z[3]['n'], z[1]['ventana'], d1(z[0])) for z in zonas[:3])})
     wk = sorted([(s['wiki'] / s['wiki7'], i, s) for i, s in u['pol'].items() if s.get('wiki7') and s['wiki'] >= 1500], reverse=True)[:3]
-    if wk: claves.append({'t': 'Interés ciudadano', 'd': ' '.join('%s: %s visitas en Wikipedia ayer frente a %s de media.' % (PN[i], mil(s['wiki']), mil(s['wiki7'])) for _, i, s in wk)})
+    if wk and on('wikipedia'): claves.append({'t': 'Interés ciudadano', 'd': ' '.join('%s: %s visitas en Wikipedia ayer frente a %s de media.' % (PN[i], mil(s['wiki']), mil(s['wiki7'])) for _, i, s in wk)})
     lideres = []
     for i in n1:
         s = u['pol'][i]; h = next((x for x in u['historias'] if i in x['p']), None)
@@ -152,12 +154,21 @@ def informe_auto(u):
             (' Zona con más intensidad: %s (%s%d noticias, %s veces lo esperable).' % (PRN[z[2]], 'al menos ' if z[3]['tope'] else '', z[3]['n'], d1(z[0]))) if z else '',
             (' De %d titulares clasificados, %d tienen tono negativo.' % (s['n'], s['sent'][1])) if s['n'] else '')})
     x = u.get('x'); rel = [a_['t'] for a_ in (x['ahora'] if x else []) if a_['p'] or a_['k']][:8]
-    b = u['bsky']; redes = 'Bluesky recoge %d publicaciones sobre los candidatos seguidos en profundidad en 24 horas; es una red pequeña y no representa al conjunto del electorado.' % sum(b[i]['n'] for i in n1 if i in b)
-    if rel: redes += ' Tendencias de X relacionadas con el catálogo: %s.' % ', '.join(rel)
-    if u.get('meneame'): redes += ' En Menéame, lo más votado: «%s» (%d votos, %d comentarios).' % (u['meneame'][0]['t'], u['meneame'][0]['votos'], u['meneame'][0]['com'])
+    b = u['bsky']; redes = []
+    if on('bluesky'): redes.append('Bluesky recoge %d publicaciones sobre los candidatos seguidos en profundidad en 24 horas; es una red pequeña y no representa al conjunto del electorado.' % sum(b[i]['n'] for i in n1 if i in b))
+    if rel and on('x'): redes.append('Tendencias de X relacionadas con el catálogo: %s.' % ', '.join(rel))
+    if u.get('meneame') and on('meneame'): redes.append('En Menéame, lo más votado: «%s» (%d votos, %d comentarios).' % (u['meneame'][0]['t'], u['meneame'][0]['votos'], u['meneame'][0]['com']))
+    redes = ' '.join(redes)
+    metodo = ['Presencia: noticias de medios españoles indexadas por Google News que mencionan a cada político (hasta 100 por consulta; para el nivel 1 se suma una consulta por cada una de las 17 cabeceras).',
+              'Tono, postura y emoción: clasificación automática de una muestra de titulares de las últimas 24 horas; describe cómo queda el político en el titular, incluidos los ataques de rivales, y no equivale a opinión pública.',
+              'Zonas calientes: noticias que relacionan cada tema con cada provincia, comparadas con lo esperable por población.']
+    if on('wikipedia'): metodo.append('Interés ciudadano: visitas diarias a Wikipedia.')
+    if on('x'): metodo.append('X: tendencias de España por horas.')
+    dif = [n for k, n in (('bluesky', 'Bluesky'), ('meneame', 'Menéame'), ('youtube', 'YouTube'), ('telegram', 'Telegram')) if on(k)]
+    if dif: metodo.append('%s: publicaciones públicas con sus cifras de difusión.' % (', '.join(dif[:-1]) + ' y ' + dif[-1] if len(dif) > 1 else dif[0]))
     return {'titular': titular, 'entradilla': 'Informe generado automáticamente con los datos de las últimas 24 horas. Cada cifra procede de las fuentes públicas que se detallan al final.',
             'claves': claves, 'lideres': lideres, 'temas': temas, 'redes': redes, 'vigilar': [al['titulo'] + '. ' + al['detalle'] for al in u['alertas'][:5]],
-            'metodo': 'Presencia: noticias de medios españoles indexadas por Google News que mencionan a cada político (hasta 100 por consulta; para el nivel 1 se suma una consulta por cada una de las 17 cabeceras). Tono, postura y emoción: clasificación automática de una muestra de titulares de las últimas 24 horas; describe cómo queda el político en el titular, incluidos los ataques de rivales, y no equivale a opinión pública. Zonas calientes: noticias que relacionan cada tema con cada provincia, comparadas con lo esperable por población. Interés ciudadano: visitas diarias a Wikipedia. X: tendencias de España por horas. Bluesky y Menéame: publicaciones públicas con sus cifras de difusión.'}
+            'metodo': ' '.join(metodo)}
 
 # --- publicación -------------------------------------------------------------
 COLECTOR_PARCHES = [('if (lite) { out.push([t, s, ts]); continue; }', 'if (lite) { out.push([t, s, ts, dom]); continue; }'), ('return lite ? { n: out.length, top: out.slice(0, 4) } : out;', 'return lite ? { n: out.length, doms: out.map(o => o[3]), top: out.slice(0, 8) } : out;'), ('D.tp[id + \':\' + cod] = await PRO.gn(q + \' "\' + nom + \'" when:\' + w, true);', 'D.tp[id + \':\' + cod] = await PRO.gn(q + \' "\' + nom + \'"\' + (nom === \'León\' ? \' -"León XIV" -Papa\' : \'\') + \' when:\' + w, true);')]
@@ -392,9 +403,9 @@ def publicar():
             alerta('tono', 2, 'Titulares mayoritariamente negativos: %s' % p['nombre'], '%d de %d titulares clasificados en 24 h tienen tono negativo.' % (s['sent'][1], s['n']), {'pol': p['id']})
         if s['medios17'] >= 12:
             alerta('portada', 1, '%s, en titulares de %d de las 17 cabeceras' % (p['nombre'], s['medios17']), '%d titulares en las cabeceras del catálogo en 24 h.' % s['cat'], {'pol': p['id']})
-        if s['wiki'] >= 1500 and s['wiki7'] and s['wiki'] >= 2 * s['wiki7']:
+        if on('wikipedia') and s['wiki'] >= 1500 and s['wiki7'] and s['wiki'] >= 2 * s['wiki7']:
             alerta('atencion', 1, 'Sube el interés ciudadano por %s' % p['nombre'], '%s visitas a su página de Wikipedia ayer, frente a %s de media diaria.' % (f"{s['wiki']:,}".replace(',', '.'), f"{s['wiki7']:,}".replace(',', '.')), {'pol': p['id']})
-    if xt:
+    if xt and on('x'):
         for a in xt['ahora']:
             if a['p'] or (a['k'] and a['t'].startswith('#')):
                 quien = ', '.join(PID[x]['nombre'] for x in a['p']) or ', '.join(next(t['nombre'] for t in CAT['temas'] if t['id'] == k) for k in a['k'])
@@ -407,7 +418,7 @@ def publicar():
             x, k = max(cand2); nom = next(p['nombre'] for p in CAT['provincias'] if p['id'] == k)
             if x >= 1.8: alerta('zona', 2, 'Zona caliente de %s: %s' % (t['nombre'].lower(), nom), '%s%d noticias en %s: %s veces lo esperable para una provincia de su tamaño.' % ('Al menos ' if pv[k]['tope'] else '', pv[k]['n'], t['ventana'], str(x).replace('.', ',')), {'tema': t['id'], 'prov': k})
     vistos_u = set()
-    for k, b in bsky.items():
+    for k, b in (bsky.items() if on('bluesky') else []):
         if b['top'] and (b['top'][0]['likes'] + b['top'][0]['rep']) >= 300 and b['top'][0]['u'] not in vistos_u:
             p0 = b['top'][0]; vistos_u.add(p0['u']); alerta('viral', 1, 'Publicación con mucha difusión en Bluesky', '@%s: %d me gusta y %d republicaciones. «%s…»' % (p0['a'], p0['likes'], p0['rep'], p0['t'][:110].replace('\n', ' ')), {'u': p0['u']})
     al.sort(key=lambda a: -a['sev'])
