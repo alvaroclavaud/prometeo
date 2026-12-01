@@ -465,7 +465,7 @@ def publicar():
                   open(os.path.join(DATA, 'hist-%s.json' % d), 'w'), separators=(',', ':'))
     # ---- serie ----
     serie = {'dias': dias8, 'vol': {pid: [s['dias'][d][0] for d in dias8] for pid, s in polstats.items()}, 'tit': {pid: [s['dias'][d][1] for d in dias8] for pid, s in polstats.items()},
-             'cat': {pid: [s['dias'][d][2] for d in dias8] for pid, s in polstats.items()}, 'wikiDias': ['%s-%s-%s' % (d[:4], d[4:6], d[6:8]) for d in wdias], 'wiki': wiki,
+             'cat': {pid: [s['dias'][d][2] for d in dias8] for pid, s in polstats.items()}, 'base': {pid: [s['dias'][d][3] for d in dias8] for pid, s in polstats.items()}, 'wikiDias': ['%s-%s-%s' % (d[:4], d[4:6], d[6:8]) for d in wdias], 'wiki': wiki,
              }
     json.dump(serie, open(os.path.join(DATA, 'serie.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
     for s in polstats.values(): s.pop('dias')

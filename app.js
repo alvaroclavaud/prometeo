@@ -366,8 +366,9 @@ function persona(c, pid, ac, ink, mu) {           // tarjeta exclusiva de una pe
   if (s.n) { let x = 70; [[s.sent[0], '#1b7f4d'], [s.sent[2], '#a7afbb'], [s.sent[1], '#c23a2b']].forEach(([v, cc]) => { const w = 940 * v / s.n; c.fillStyle = cc; c.fillRect(x, 714, w, 38); x += w; });
     c.fillStyle = mu; c.font = '500 24px IBM Plex Sans, Arial'; c.fillText(pct(s.sent[0], s.n) + ' % positivos · ' + pct(s.sent[2], s.n) + ' % neutros · ' + pct(s.sent[1], s.n) + ' % negativos', 70, 762); }
   else { c.fillStyle = mu; c.font = '500 24px IBM Plex Sans, Arial'; c.fillText('Sin titulares clasificados en esta recogida.', 70, 718); }
-  const sv = (D.serie.vol[pid] || []).slice(-8), sd = D.serie.dias.slice(-8), mx = Math.max(1, ...sv), bw = 940 / Math.max(1, sv.length);
-  c.fillStyle = ink; c.font = '600 24px IBM Plex Sans, Arial'; c.fillText('Noticias por día', 70, 812);
+  const sb = D.serie.base && D.serie.base[pid] && nivel1().includes(pid) ? D.serie.base[pid] : null;   // nivel 1: misma búsqueda todos los días
+  const sv = (sb || D.serie.vol[pid] || []).slice(-8), sd = D.serie.dias.slice(-8), mx = Math.max(1, ...sv), bw = 940 / Math.max(1, sv.length);
+  c.fillStyle = ink; c.font = '600 24px IBM Plex Sans, Arial'; c.fillText('Noticias por día' + (sb ? ' · búsqueda general' : ''), 70, 812);
   sv.forEach((v, i) => { const h = Math.max(3, 92 * v / mx), x = 70 + i * bw; c.fillStyle = i === sv.length - 1 ? ac : col; c.globalAlpha = i === sv.length - 1 ? 1 : 0.45; c.fillRect(x + 6, 940 - h, bw - 12, h); c.globalAlpha = 1;
     c.fillStyle = mu; c.font = '500 18px IBM Plex Sans, Arial'; c.textAlign = 'center'; c.fillText(sd[i] === D.ult.fecha ? 'hoy (en curso)' : diaCorto(sd[i]), x + bw / 2, 948); c.textAlign = 'left'; });
   c.fillStyle = mu; c.font = '400 22px IBM Plex Sans, Arial'; c.fillText('Medios españoles (Google News). Tono: titulares clasificados con IA; no es una encuesta.', 70, 980);
