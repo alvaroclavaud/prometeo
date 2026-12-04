@@ -1,5 +1,14 @@
 {
- "cargos": null,
+ "canales": {
+  "bluesky": false,
+  "google": true,
+  "meneame": false,
+  "telegram": true,
+  "wikipedia": true,
+  "x": true,
+  "youtube": true
+ },
+ "cargos": {},
  "extra": [],
  "nivel1": null,
  "temasExtra": []
